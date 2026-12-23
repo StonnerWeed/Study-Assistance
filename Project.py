@@ -1,3 +1,4 @@
+import html
 import io
 import json
 import random
@@ -10,6 +11,7 @@ from deep_translator import GoogleTranslator, MyMemoryTranslator
 from gtts import gTTS
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
+# Optional libraries (gracefully handled if not yet installed)
 try:
     from indic_transliteration import sanscript
     from indic_transliteration.sanscript import transliterate
@@ -17,6 +19,27 @@ try:
     HAS_INDIC = True
 except ImportError:
     HAS_INDIC = False
+
+try:
+    from pypdf import PdfReader
+
+    HAS_PYPDF = True
+except ImportError:
+    HAS_PYPDF = False
+
+try:
+    import docx
+
+    HAS_DOCX = True
+except ImportError:
+    HAS_DOCX = False
+
+try:
+    from fpdf import FPDF
+
+    HAS_FPDF = True
+except ImportError:
+    HAS_FPDF = False
 
 # Comprehensive catalog of Indian and international languages
 # Format: (Display Label, Google Translate Code, gTTS Code or None, MyMemory Code)
@@ -107,22 +130,72 @@ LANGUAGES = [
 
 MYMEMORY_MAP = {code: mm_code for _, code, _, mm_code in LANGUAGES}
 
+SAMPLE_NOTES = {
+    "🧬 Biology — Photosynthesis": (
+        "Photosynthesis is the biological process by which green plants, algae, and certain bacteria "
+        "transform light energy from the sun into chemical energy. During this process, plants capture "
+        "sunlight using chlorophyll present in their leaves. They absorb water from the soil through "
+        "their roots and take in carbon dioxide from the air through tiny pores called stomata. "
+        "Using solar energy, plants convert water and carbon dioxide into glucose, which serves as "
+        "food for the plant to grow, and release oxygen back into the atmosphere as a byproduct. "
+        "This oxygen is essential for the survival of almost all living organisms on Earth."
+    ),
+    "🏛️ History — Industrial Revolution": (
+        "The Industrial Revolution began in Great Britain in the late eighteenth century and transformed "
+        "agrarian economies into industrialized, urban societies. Innovations such as the steam engine, "
+        "mechanized textile looms, and improved iron production dramatically increased manufacturing output. "
+        "Railways and steamships revolutionized transportation, linking distant markets and accelerating "
+        "global trade. While industrialization raised productivity and eventually improved living standards, "
+        "it also brought crowded cities, difficult factory working conditions, and significant environmental "
+        "changes that reshaped modern society."
+    ),
+    "💻 Computer Science — Machine Learning": (
+        "Machine learning is a subfield of artificial intelligence that enables computers to learn patterns "
+        "from data without being explicitly programmed for every rule. In supervised learning, algorithms "
+        "train on labeled examples to predict outcomes such as email spam detection or medical diagnoses. "
+        "Unsupervised learning discovers hidden structures in unlabeled datasets, like customer segmentation. "
+        "Modern deep learning uses multi-layered neural networks to achieve high accuracy in speech recognition, "
+        "language translation, and computer vision tasks."
+    ),
+    "📈 Economics — Supply & Demand": (
+        "The law of supply and demand explains how prices are determined in a market economy. When the "
+        "demand for a product increases while its supply remains limited, prices tend to rise as buyers "
+        "compete for scarce goods. Conversely, when supply exceeds consumer demand, sellers lower prices "
+        "to clear excess inventory. The equilibrium price occurs at the point where the quantity supplied "
+        "equals the quantity demanded, balancing the incentives of both producers and consumers."
+    ),
+}
+
+MODEL_OPTIONS = {
+    "⚡ Fast & Lightweight (t5-small)": "t5-small",
+    "🧠 Higher Quality (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
+}
+
 st.set_page_config(
-    page_title="Native Study Assistant — Holiday Edition",
-    page_icon="🎄",
+    page_title="Native Study Assistant",
+    page_icon="🎓",
     layout="wide",
 )
 
-if "input_text" not in st.session_state:
-    st.session_state.input_text = ""
-if "results" not in st.session_state:
-    st.session_state.results = None
+# Initialize session state
+defaults = {
+    "input_text": "",
+    "results": None,
+    "last_uploaded_file": None,
+    "flashcard_idx": 0,
+    "flashcard_flipped": False,
+    "quiz_submitted": False,
+    "quiz_answers": {},
+}
+for key, val in defaults.items():
+    if key not in st.session_state:
+        st.session_state[key] = val
 
 
-def inject_christmas_theme(enable_animations: bool = True):
-    """Apply a festive Christmas theme with poinsettia flowers, garlands, and falling snow."""
+def inject_theme(theme_name: str, enable_animations: bool = True):
+    """Apply Christmas, Classic Light, or Midnight Dark styling."""
     snowflakes_html = ""
-    if enable_animations:
+    if theme_name == "🎄 Christmas" and enable_animations:
         flakes = [
             ("❄️", 4, 11, 0, 1.3),
             ("❅", 11, 14, 2, 1.1),
@@ -146,108 +219,204 @@ def inject_christmas_theme(enable_animations: bool = True):
         )
         snowflakes_html = f'<div class="xmas-snow-layer" aria-hidden="true">{flake_divs}</div>'
 
-    st.markdown(
-        f"""
-        <style>
-        /* Festive Winter Background */
-        .stApp {{
+    if theme_name == "🎄 Christmas":
+        css = """
+        .stApp {
             background: linear-gradient(160deg, #f0fdf4 0%, #fef2f2 48%, #fffbeb 100%);
             background-attachment: fixed;
-        }}
-
-        /* Festive Sidebar */
-        section[data-testid="stSidebar"] {{
+        }
+        section[data-testid="stSidebar"] {
             background: linear-gradient(180deg, #14532d 0%, #166534 55%, #1e3a2f 100%);
             border-right: 3px solid #d97706;
-        }}
-        section[data-testid="stSidebar"] * {{
-            color: #f8fafc !important;
-        }}
+        }
+        section[data-testid="stSidebar"] * { color: #f8fafc !important; }
         section[data-testid="stSidebar"] input,
-        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {{
+        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
             background-color: #ffffff !important;
             color: #1e293b !important;
             border-radius: 8px !important;
             border: 1px solid #fbbf24 !important;
-        }}
+        }
         section[data-testid="stSidebar"] div[data-baseweb="select"] span,
         section[data-testid="stSidebar"] div[data-baseweb="select"] input,
-        section[data-testid="stSidebar"] div[data-baseweb="select"] svg {{
+        section[data-testid="stSidebar"] div[data-baseweb="select"] svg {
             color: #1e293b !important;
             fill: #1e293b !important;
-        }}
-
-        /* Holiday Garland Banner */
-        .xmas-banner {{
+        }
+        .hero-banner {
             background: linear-gradient(120deg, #991b1b 0%, #b91c1c 45%, #166534 100%);
             color: #ffffff;
-            padding: 20px 26px;
-            border-radius: 16px;
             border: 2px solid #f59e0b;
             box-shadow: 0 8px 24px rgba(153, 27, 27, 0.18);
-            margin-bottom: 18px;
-            position: relative;
-            overflow: hidden;
-        }}
-        .xmas-banner h1 {{
-            margin: 0 0 6px 0;
-            font-size: 2rem;
-            color: #ffffff !important;
-            letter-spacing: 0.3px;
-        }}
-        .xmas-banner p {{
-            margin: 0;
-            font-size: 1.02rem;
-            color: #fef3c7 !important;
-        }}
-        .xmas-garland {{
-            font-size: 1.25rem;
-            letter-spacing: 6px;
-            margin-bottom: 8px;
-            opacity: 0.95;
-        }}
-
-        /* Summary & Quiz Cards */
-        .summary-box {{
-            background-color: rgba(255, 255, 255, 0.95);
-            padding: 20px;
-            border-radius: 12px;
+        }
+        .hero-banner p { color: #fef3c7 !important; }
+        .summary-box {
+            background-color: rgba(255, 255, 255, 0.96);
             border-left: 5px solid #b91c1c;
             border-top: 1px solid #fde68a;
             border-right: 1px solid #e2e8f0;
             border-bottom: 1px solid #e2e8f0;
-            box-shadow: 0 4px 12px rgba(20, 83, 45, 0.08);
-            margin-bottom: 14px;
-            line-height: 1.65;
             color: #1e293b;
-        }}
-        .quiz-card {{
-            background-color: rgba(255, 255, 255, 0.94);
-            padding: 15px 18px;
-            border-radius: 10px;
-            margin-bottom: 10px;
+        }
+        .quiz-card, .flashcard-box {
+            background-color: rgba(255, 255, 255, 0.95);
             border: 1px solid #bbf7d0;
-            border-left: 4px solid #15803d;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+            border-left: 5px solid #15803d;
             color: #1e293b;
-        }}
-
-        /* Festive Primary Button */
-        div.stButton > button[kind="primary"] {{
+        }
+        div.stButton > button[kind="primary"] {
             background: linear-gradient(90deg, #b91c1c 0%, #dc2626 50%, #15803d 100%) !important;
             color: #ffffff !important;
             border: 1px solid #fbbf24 !important;
             border-radius: 10px !important;
             font-weight: 600 !important;
-            box-shadow: 0 4px 12px rgba(185, 28, 28, 0.25) !important;
-        }}
-        div.stButton > button[kind="primary"]:hover {{
-            filter: brightness(1.06);
-            transform: translateY(-1px);
-        }}
+        }
+        """
+    elif theme_name == "🌙 Midnight Dark":
+        css = """
+        .stApp {
+            background: linear-gradient(160deg, #0f172a 0%, #111827 55%, #1e1b4b 100%);
+            color: #e2e8f0;
+        }
+        .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label, .stApp span {
+            color: #e2e8f0;
+        }
+        section[data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #020617 0%, #0f172a 100%);
+            border-right: 1px solid #334155;
+        }
+        section[data-testid="stSidebar"] * { color: #e2e8f0 !important; }
+        section[data-testid="stSidebar"] input,
+        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
+            background-color: #1e293b !important;
+            color: #f8fafc !important;
+            border: 1px solid #475569 !important;
+        }
+        .hero-banner {
+            background: linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #0f766e 100%);
+            color: #ffffff;
+            border: 1px solid #6366f1;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        }
+        .hero-banner p { color: #cbd5e1 !important; }
+        .summary-box {
+            background-color: #1e293b;
+            border-left: 5px solid #818cf8;
+            border-top: 1px solid #334155;
+            border-right: 1px solid #334155;
+            border-bottom: 1px solid #334155;
+            color: #f1f5f9;
+        }
+        .quiz-card, .flashcard-box {
+            background-color: #1e293b;
+            border: 1px solid #334155;
+            border-left: 5px solid #2dd4bf;
+            color: #f1f5f9;
+        }
+        div.stButton > button[kind="primary"] {
+            background: linear-gradient(90deg, #4f46e5 0%, #0ea5e9 100%) !important;
+            color: #ffffff !important;
+            border: none !important;
+            border-radius: 10px !important;
+            font-weight: 600 !important;
+        }
+        """
+    else:  # Classic Light
+        css = """
+        .stApp {
+            background: linear-gradient(160deg, #f8fafc 0%, #eef2ff 100%);
+        }
+        section[data-testid="stSidebar"] {
+            background: #f1f5f9;
+            border-right: 1px solid #cbd5e1;
+        }
+        .hero-banner {
+            background: linear-gradient(120deg, #312e81 0%, #4f46e5 60%, #2563eb 100%);
+            color: #ffffff;
+            border: 1px solid #818cf8;
+            box-shadow: 0 8px 24px rgba(79, 70, 229, 0.16);
+        }
+        .hero-banner p { color: #e0e7ff !important; }
+        .summary-box {
+            background-color: #ffffff;
+            border-left: 5px solid #4f46e5;
+            border-top: 1px solid #e2e8f0;
+            border-right: 1px solid #e2e8f0;
+            border-bottom: 1px solid #e2e8f0;
+            color: #1e293b;
+        }
+        .quiz-card, .flashcard-box {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-left: 5px solid #4f46e5;
+            color: #1e293b;
+        }
+        div.stButton > button[kind="primary"] {
+            background: linear-gradient(90deg, #4f46e5 0%, #2563eb 100%) !important;
+            color: #ffffff !important;
+            border-radius: 10px !important;
+            font-weight: 600 !important;
+        }
+        """
 
-        /* Falling Snow & Christmas Flowers Layer */
-        .xmas-snow-layer {{
+    shared_css = """
+        .hero-banner {
+            padding: 20px 26px;
+            border-radius: 16px;
+            margin-bottom: 18px;
+            position: relative;
+            overflow: hidden;
+        }
+        .hero-banner h1 {
+            margin: 0 0 6px 0;
+            font-size: 2rem;
+            color: #ffffff !important;
+            letter-spacing: 0.3px;
+        }
+        .hero-banner p { margin: 0; font-size: 1.02rem; }
+        .xmas-garland {
+            font-size: 1.25rem;
+            letter-spacing: 6px;
+            margin-bottom: 8px;
+            opacity: 0.95;
+        }
+        .summary-box {
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+            margin-bottom: 14px;
+            line-height: 1.65;
+        }
+        .quiz-card {
+            padding: 15px 18px;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+        }
+        .flashcard-box {
+            padding: 28px 24px;
+            border-radius: 14px;
+            min-height: 170px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            text-align: center;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+            margin: 10px 0 16px 0;
+        }
+        .flashcard-badge {
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            opacity: 0.72;
+            margin-bottom: 10px;
+        }
+        .flashcard-text {
+            font-size: 1.15rem;
+            line-height: 1.6;
+        }
+        .xmas-snow-layer {
             position: fixed;
             top: 0;
             left: 0;
@@ -256,8 +425,8 @@ def inject_christmas_theme(enable_animations: bool = True):
             pointer-events: none;
             z-index: 9999;
             overflow: hidden;
-        }}
-        .xmas-flake {{
+        }
+        .xmas-flake {
             position: fixed;
             top: -10%;
             user-select: none;
@@ -266,32 +435,46 @@ def inject_christmas_theme(enable_animations: bool = True):
             animation-timing-function: linear, ease-in-out;
             animation-iteration-count: infinite, infinite;
             text-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
-        }}
-        @keyframes xmas-fall {{
-            0% {{ top: -10%; opacity: 0.9; }}
-            85% {{ opacity: 0.85; }}
-            100% {{ top: 105%; opacity: 0.15; }}
-        }}
-        @keyframes xmas-sway {{
-            0%, 100% {{ transform: translateX(0px) rotate(0deg); }}
-            50% {{ transform: translateX(26px) rotate(18deg); }}
-        }}
-        </style>
-        {snowflakes_html}
-        """,
-        unsafe_allow_html=True,
-    )
+        }
+        @keyframes xmas-fall {
+            0% { top: -10%; opacity: 0.9; }
+            85% { opacity: 0.85; }
+            100% { top: 105%; opacity: 0.15; }
+        }
+        @keyframes xmas-sway {
+            0%, 100% { transform: translateX(0px) rotate(0deg); }
+            50% { transform: translateX(26px) rotate(18deg); }
+        }
+    """
+
+    st.markdown(f"<style>{shared_css}\n{css}</style>{snowflakes_html}", unsafe_allow_html=True)
 
 
 @st.cache_resource(show_spinner="Loading AI summarization model...")
-def load_model():
-    model_name = "t5-small"
+def load_model(model_name: str):
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
     return tokenizer, model
 
 
-tokenizer, model = load_model()
+def extract_text_from_upload(uploaded_file):
+    """Extract plain text from an uploaded PDF, DOCX, or TXT file."""
+    filename = uploaded_file.name.lower()
+    if filename.endswith(".txt"):
+        return uploaded_file.read().decode("utf-8", errors="ignore"), None
+    if filename.endswith(".pdf"):
+        if not HAS_PYPDF:
+            return None, "Please add `pypdf` to your requirements.txt to read PDF files."
+        reader = PdfReader(uploaded_file)
+        pages = [page.extract_text() or "" for page in reader.pages]
+        return "\n".join(pages).strip(), None
+    if filename.endswith(".docx"):
+        if not HAS_DOCX:
+            return None, "Please add `python-docx` to your requirements.txt to read Word files."
+        document = docx.Document(uploaded_file)
+        text = "\n".join(p.text for p in document.paragraphs if p.text.strip())
+        return text.strip(), None
+    return None, "Unsupported file format. Please upload a PDF, DOCX, or TXT file."
 
 
 @st.cache_data(show_spinner=False)
@@ -329,24 +512,26 @@ def robust_translate(text, target_lang):
         return text
 
 
-def summarize_long_text(text, summary_length="Medium"):
+def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
-    chunks = [" ".join(words[i : i + 280]) for i in range(0, len(words), 280)]
+    chunk_size = 280 if "t5" in model_name.lower() else 420
+    chunks = [" ".join(words[i : i + chunk_size]) for i in range(0, len(words), chunk_size)]
     summaries = []
     length_map = {"Short": (20, 60), "Medium": (35, 110), "Detailed": (60, 160)}
     min_l, max_l = length_map.get(summary_length, (35, 110))
 
     for chunk in chunks:
+        prefix = "summarize: " if "t5" in model_name.lower() else ""
         inputs = tokenizer(
-            "summarize: " + chunk,
+            prefix + chunk,
             return_tensors="pt",
-            max_length=512,
+            max_length=1024 if "bart" in model_name.lower() else 512,
             truncation=True,
         )
         ids = model.generate(
             inputs["input_ids"],
             max_length=max_l,
-            min_length=min_l,
+            min_length=min(min_l, max(10, len(chunk.split()) // 2)),
             length_penalty=2.0,
             num_beams=4,
             early_stopping=True,
@@ -376,27 +561,191 @@ def convert_to_hinglish(english_text):
     return hindi_text, hindi_text
 
 
-def generate_quiz_questions(english_summary):
-    sentences = [s.strip() for s in english_summary.split(".") if len(s.strip()) > 25]
-    quizzes = []
-    for sent in sentences[:3]:
-        words = re.findall(r"\b[A-Za-z]{6,}\b", sent)
-        if words:
-            target_word = random.choice(words)
-            blank_sent = re.sub(rf"\b{target_word}\b", "_______", sent, count=1)
-            quizzes.append({"question": blank_sent + ".", "answer": target_word})
-    return quizzes
-
-
 def extract_key_takeaways(text):
     parts = re.split(r"[.।。۔!?]+", text)
     return [p.strip() for p in parts if len(p.strip()) > 5]
 
 
+STOPWORDS = {
+    "through", "between", "because", "without", "another", "against", "however",
+    "several", "certain", "various", "becomes", "general", "usually", "process",
+    "changes", "present", "example", "including", "different", "important",
+    "following", "whereas", "although", "together", "sometimes", "throughout",
+}
+
+
+def generate_flashcards_and_mcqs(english_summary, source_text):
+    """Build interactive flashcards and multiple-choice questions from the summary."""
+    sentences = [s.strip() for s in re.split(r"[.!?]+", english_summary) if len(s.strip()) > 25]
+    pool_words = list(
+        {
+            w.lower()
+            for w in re.findall(r"\b[A-Za-z]{6,}\b", source_text + " " + english_summary)
+            if w.lower() not in STOPWORDS
+        }
+    )
+
+    flashcards = []
+    mcqs = []
+    used_answers = set()
+
+    for sent in sentences[:5]:
+        candidates = [
+            w
+            for w in re.findall(r"\b[A-Za-z]{6,}\b", sent)
+            if w.lower() not in STOPWORDS and w.lower() not in used_answers
+        ]
+        if not candidates:
+            candidates = re.findall(r"\b[A-Za-z]{6,}\b", sent)
+        if not candidates:
+            continue
+
+        target_word = max(candidates, key=len)
+        used_answers.add(target_word.lower())
+        blank_sent = re.sub(rf"\b{re.escape(target_word)}\b", "_______", sent, count=1)
+
+        flashcards.append(
+            {
+                "front": f"Fill in the key term:\n{blank_sent}.",
+                "back": f"{target_word}\n\nContext: {sent}.",
+                "term": target_word,
+            }
+        )
+
+        distractors = [w for w in pool_words if w != target_word.lower()]
+        random.shuffle(distractors)
+        fallback_distractors = ["structure", "function", "energy", "system", "method", "balance"]
+        chosen_distractors = [d.capitalize() if target_word[0].isupper() else d for d in distractors[:3]]
+        while len(chosen_distractors) < 3:
+            extra = fallback_distractors[len(chosen_distractors)]
+            if extra.lower() != target_word.lower():
+                chosen_distractors.append(extra)
+
+        options = chosen_distractors + [target_word]
+        random.shuffle(options)
+        mcqs.append(
+            {
+                "question": blank_sent + ".",
+                "options": options,
+                "answer": target_word,
+                "explanation": sent + ".",
+            }
+        )
+
+    return flashcards, mcqs
+
+
+def build_printable_html_sheet(res):
+    """Create a self-contained printable HTML study sheet supporting all international scripts."""
+    takeaways_li = "".join(
+        f"<li>{html.escape(pt)}</li>" for pt in extract_key_takeaways(res["final_summary"])
+    )
+    quiz_html = "".join(
+        f"<div class='q'><strong>Q{i}.</strong> {html.escape(q['question'])}<br>"
+        f"<em>Options:</em> {html.escape(', '.join(q['options']))}<br>"
+        f"<span class='ans'>Answer: {html.escape(q['answer'])}</span></div>"
+        for i, q in enumerate(res["mcqs"], 1)
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Study Sheet — {html.escape(res['lang_label'])}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 32px auto; padding: 0 20px; color: #1e293b; line-height: 1.65; }}
+  h1 {{ color: #991b1b; border-bottom: 2px solid #f59e0b; padding-bottom: 8px; }}
+  h2 {{ color: #166534; margin-top: 24px; }}
+  .box {{ background: #f8fafc; border-left: 4px solid #b91c1c; padding: 16px; border-radius: 8px; }}
+  .q {{ background: #f0fdf4; border: 1px solid #bbf7d0; padding: 12px; border-radius: 8px; margin-bottom: 10px; }}
+  .ans {{ color: #15803d; font-weight: 600; }}
+  .print-btn {{ background: #166534; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; cursor: pointer; font-size: 1rem; margin-bottom: 16px; }}
+  @media print {{ .print-btn {{ display: none; }} }}
+</style>
+</head>
+<body>
+  <button class="print-btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+  <h1>🎓 Native Study Assistant — Study Sheet</h1>
+  <p><strong>Language:</strong> {html.escape(res['lang_label'])}</p>
+  <h2>🗣️ Translated Summary</h2>
+  <div class="box">{html.escape(res['final_summary'])}</div>
+  <h2>📌 Key Takeaways</h2>
+  <ul>{takeaways_li}</ul>
+  <h2>🇬🇧 English Reference Summary</h2>
+  <div class="box">{html.escape(res['eng_summary'])}</div>
+  <h2>📝 Practice Quiz & Answer Key</h2>
+  {quiz_html or '<p>No quiz questions generated for this passage.</p>'}
+</body>
+</html>"""
+
+
+def build_pdf_study_sheet(res):
+    """Generate a PDF study sheet using fpdf2 when installed."""
+    if not HAS_FPDF:
+        return None
+
+    def latin_safe(text):
+        return text.encode("latin-1", "ignore").decode("latin-1").strip()
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 10, "Native Study Assistant - Study Sheet", ln=True)
+    pdf.set_font("Helvetica", "I", 10)
+    pdf.cell(0, 7, f"Language: {latin_safe(res['lang_label']) or 'Selected Language'}", ln=True)
+    pdf.ln(4)
+
+    translated_safe = latin_safe(res["final_summary"])
+    if len(translated_safe) >= max(15, len(res["final_summary"]) // 3):
+        pdf.set_font("Helvetica", "B", 13)
+        pdf.cell(0, 8, "Translated Summary", ln=True)
+        pdf.set_font("Helvetica", "", 11)
+        pdf.multi_cell(0, 6, translated_safe)
+        pdf.ln(4)
+    else:
+        pdf.set_font("Helvetica", "I", 10)
+        pdf.multi_cell(
+            0,
+            6,
+            "Note: Non-Latin script summary is included in the Printable HTML Study Sheet and .txt download for full font fidelity.",
+        )
+        pdf.ln(3)
+
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.cell(0, 8, "English Summary", ln=True)
+    pdf.set_font("Helvetica", "", 11)
+    pdf.multi_cell(0, 6, latin_safe(res["eng_summary"]))
+    pdf.ln(4)
+
+    if res["mcqs"]:
+        pdf.set_font("Helvetica", "B", 13)
+        pdf.cell(0, 8, "Practice Quiz", ln=True)
+        pdf.set_font("Helvetica", "", 11)
+        for i, q in enumerate(res["mcqs"], 1):
+            pdf.multi_cell(0, 6, f"Q{i}. {latin_safe(q['question'])}")
+            pdf.multi_cell(0, 6, f"   Options: {latin_safe(', '.join(q['options']))}")
+            pdf.multi_cell(0, 6, f"   Answer: {latin_safe(q['answer'])}")
+            pdf.ln(2)
+
+    raw_pdf = pdf.output(dest="S")
+    return bytes(raw_pdf) if isinstance(raw_pdf, (bytes, bytearray)) else raw_pdf.encode("latin-1")
+
+
 # Sidebar controls
 with st.sidebar:
-    st.header("🎄 Study Settings")
+    st.header("⚙️ Study Settings")
 
+    theme_choice = st.selectbox(
+        "🎨 App Theme:",
+        options=["🎄 Christmas", "🎓 Classic Light", "🌙 Midnight Dark"],
+        index=0,
+    )
+
+    enable_festive_fx = False
+    if theme_choice == "🎄 Christmas":
+        enable_festive_fx = st.checkbox("❄️ Falling Snow & Holiday Flowers", value=True)
+
+    st.markdown("---")
     lang_search = st.text_input(
         "🔍 Search Languages:",
         placeholder="e.g., Spanish, German, Japanese, Hindi...",
@@ -424,81 +773,118 @@ with st.sidebar:
         st.warning(f"No languages found matching '{lang_search}'. Defaulting to English.")
         target_lang = LANGUAGES[0]
 
+    st.markdown("---")
+    model_choice_label = st.selectbox(
+        "🤖 Summarization Model:",
+        options=list(MODEL_OPTIONS.keys()),
+        index=0,
+        help="t5-small is faster on free hosting; DistilBART produces richer academic summaries.",
+    )
+    selected_model_name = MODEL_OPTIONS[model_choice_label]
+
     summary_length = st.select_slider(
         "📏 Summary Detail Level:",
         options=["Short", "Medium", "Detailed"],
         value="Medium",
     )
     slow_audio = st.checkbox("🐢 Slow Audio Speed", value=False)
-    enable_festive_fx = st.checkbox(
-        "❄️ Falling Snow & Holiday Flowers",
-        value=True,
-    )
 
     st.markdown("---")
-    st.caption("🎁 Happy Holidays! Study smarter in any language.")
+    if theme_choice == "🎄 Christmas":
+        st.caption("🎁 Happy Holidays! Study smarter in 80+ languages.")
+    else:
+        st.caption("📚 Study smarter in 80+ languages.")
 
-# Apply Christmas styling and snowfall
-inject_christmas_theme(enable_animations=enable_festive_fx)
+# Apply selected theme
+inject_theme(theme_choice, enable_animations=enable_festive_fx)
 
-# Festive Header Banner
+# Load selected model
+tokenizer, model = load_model(selected_model_name)
+
+# Hero Banner
+garland_html = (
+    '<div class="xmas-garland">🎄 🌺 ❄️ 🎁 ⭐ 🔔 🌸 ❄️ 🎄</div>'
+    if theme_choice == "🎄 Christmas"
+    else ""
+)
 st.markdown(
-    """
-    <div class="xmas-banner">
-        <div class="xmas-garland">🎄 🌺 ❄️ 🎁 ⭐ 🔔 🌸 ❄️ 🎄</div>
+    f"""
+    <div class="hero-banner">
+        {garland_html}
         <h1>🎓 Native Study Assistant</h1>
-        <p>Paste complex English chapters or study notes to get a <b>simplified summary, audio lesson, and practice quiz</b> in 80+ languages.</p>
+        <p>Upload a PDF/Word chapter or paste your study notes to get a <b>simplified summary, audio lesson, flashcards, and scored quiz</b> in 80+ languages.</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-SAMPLE_TEXT = (
-    "Photosynthesis is the biological process by which green plants, algae, and certain bacteria "
-    "transform light energy from the sun into chemical energy. During this process, plants capture "
-    "sunlight using chlorophyll present in their leaves. They absorb water from the soil through "
-    "their roots and take in carbon dioxide from the air through tiny pores called stomata. "
-    "Using solar energy, plants convert water and carbon dioxide into glucose, which serves as "
-    "food for the plant to grow, and release oxygen back into the atmosphere as a byproduct. "
-    "This oxygen is essential for the survival of almost all living organisms on Earth."
-)
-
 col_input, col_output = st.columns([1.05, 1], gap="large")
 
 with col_input:
-    st.subheader("🎁 1. Study Material")
-    b1, b2 = st.columns(2)
-    with b1:
-        if st.button("✨ Load Sample Science Note", use_container_width=True):
-            st.session_state.input_text = SAMPLE_TEXT
-    with b2:
-        if st.button("🗑️ Clear Text", use_container_width=True):
+    st.subheader("📥 1. Study Material")
+
+    uploaded_file = st.file_uploader(
+        "📄 Upload a chapter or lecture file (.pdf, .docx, .txt):",
+        type=["pdf", "docx", "txt"],
+    )
+    if uploaded_file is not None and uploaded_file.name != st.session_state.last_uploaded_file:
+        extracted, err = extract_text_from_upload(uploaded_file)
+        if err:
+            st.error(err)
+        elif extracted:
+            st.session_state.input_text = extracted
+            st.session_state.last_uploaded_file = uploaded_file.name
+            st.success(
+                f"✅ Loaded **{len(extracted.split())} words** from `{uploaded_file.name}`."
+            )
+        else:
+            st.warning("No readable text was found in that file.")
+
+    sample_col, load_col, clear_col = st.columns([2.2, 1.1, 0.9])
+    with sample_col:
+        selected_sample = st.selectbox(
+            "Sample Library",
+            options=list(SAMPLE_NOTES.keys()),
+            label_visibility="collapsed",
+        )
+    with load_col:
+        if st.button("✨ Load Sample", use_container_width=True):
+            st.session_state.input_text = SAMPLE_NOTES[selected_sample]
+            st.session_state.last_uploaded_file = None
+    with clear_col:
+        if st.button("🗑️ Clear", use_container_width=True):
             st.session_state.input_text = ""
             st.session_state.results = None
+            st.session_state.last_uploaded_file = None
+            st.session_state.quiz_submitted = False
+            st.session_state.quiz_answers = {}
 
     input_text = st.text_area(
         "Paste your lesson or study notes here:",
         value=st.session_state.input_text,
-        height=250,
+        height=240,
     )
     st.session_state.input_text = input_text
     word_count = len(input_text.split()) if input_text.strip() else 0
     st.caption(f"📊 Word Count: **{word_count} words**")
+
     process_btn = st.button(
-        "🚀 Summarize, Translate & Create Audio",
+        "🚀 Summarize, Translate & Build Study Kit",
         type="primary",
         use_container_width=True,
     )
 
 if process_btn:
     if not input_text.strip() or word_count < 15:
-        st.warning("⚠️ Please paste a paragraph with at least 15 words to generate a summary.")
+        st.warning("⚠️ Please paste or upload at least 15 words to generate a study kit.")
     else:
         with st.status(
-            "🎅 AI is processing your notes into simpler forms...", expanded=True
+            "🤖 AI is processing your notes into simpler forms...", expanded=True
         ) as status:
             st.write("1️⃣ Summarizing your notes into a simpler form...")
-            eng_summary = summarize_long_text(input_text, summary_length)
+            eng_summary = summarize_long_text(
+                input_text, tokenizer, model, selected_model_name, summary_length
+            )
 
             lang_label, lang_code, gtts_code, _ = target_lang
             st.write(f"2️⃣ Translating into **{lang_label}**...")
@@ -519,7 +905,7 @@ if process_btn:
                 tts_lang = "en"
                 tts_text = eng_summary
 
-            st.write("3️⃣ Generating audio lesson & practice quiz...")
+            st.write("3️⃣ Generating audio lesson, flashcards & practice quiz...")
             audio_data = None
             if tts_lang:
                 audio_buffer = io.BytesIO()
@@ -531,45 +917,62 @@ if process_btn:
                 except Exception:
                     audio_data = None
 
+            flashcards, mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
+
             st.session_state.results = {
                 "lang_label": lang_label,
                 "final_summary": final_summary,
                 "eng_summary": eng_summary,
                 "audio_data": audio_data,
-                "quizzes": generate_quiz_questions(eng_summary),
+                "flashcards": flashcards,
+                "mcqs": mcqs,
             }
-            status.update(label="🎄 Study Kit Ready!", state="complete", expanded=False)
+            st.session_state.flashcard_idx = 0
+            st.session_state.flashcard_flipped = False
+            st.session_state.quiz_submitted = False
+            st.session_state.quiz_answers = {}
+
+            done_label = "🎄 Study Kit Ready!" if theme_choice == "🎄 Christmas" else "✅ Study Kit Ready!"
+            status.update(label=done_label, state="complete", expanded=False)
 
 with col_output:
     st.subheader("📖 2. Simplified Study Kit")
     if st.session_state.results:
         res = st.session_state.results
-        tab1, tab2, tab3 = st.tabs(
-            [f"🗣️ {res['lang_label']}", "🇬🇧 English Summary", "📝 Practice Quiz"]
+        tab1, tab2, tab3, tab4 = st.tabs(
+            [
+                f"🗣️ {res['lang_label']}",
+                "🇬🇧 English",
+                "🃏 Flashcards",
+                "📝 Scored Quiz",
+            ]
         )
 
         with tab1:
             st.markdown(
-                f"<div class='summary-box'>{res['final_summary']}</div>",
+                f"<div class='summary-box'>{html.escape(res['final_summary'])}</div>",
                 unsafe_allow_html=True,
             )
             st.markdown("**📌 Key Takeaways:**")
             for pt in extract_key_takeaways(res["final_summary"]):
                 st.markdown(f"- {pt}")
+
             if res["audio_data"]:
                 st.markdown("### 🎧 Audio Lesson")
                 st.audio(res["audio_data"], format="audio/mp3")
             else:
                 st.info(
                     f"🔇 Audio narration is not available for **{res['lang_label']}**, "
-                    "but your translated summary and practice quiz are ready."
+                    "but your translated summary, flashcards, and quiz are ready."
                 )
+
+            st.markdown("### 📥 Export Study Kit")
             d1, d2 = st.columns(2)
             with d1:
                 st.download_button(
                     "📄 Download Notes (.txt)",
                     data=res["final_summary"],
-                    file_name="notes.txt",
+                    file_name="study_notes.txt",
                     use_container_width=True,
                 )
             with d2:
@@ -577,29 +980,127 @@ with col_output:
                     st.download_button(
                         "🎵 Download Audio (.mp3)",
                         data=res["audio_data"],
-                        file_name="audio.mp3",
+                        file_name="audio_lesson.mp3",
                         mime="audio/mp3",
                         use_container_width=True,
                     )
+
+            d3, d4 = st.columns(2)
+            with d3:
+                html_sheet = build_printable_html_sheet(res)
+                st.download_button(
+                    "🖨️ Printable Study Sheet (.html)",
+                    data=html_sheet,
+                    file_name="study_sheet.html",
+                    mime="text/html",
+                    use_container_width=True,
+                )
+            with d4:
+                pdf_bytes = build_pdf_study_sheet(res)
+                if pdf_bytes:
+                    st.download_button(
+                        "📕 Download PDF Sheet (.pdf)",
+                        data=pdf_bytes,
+                        file_name="study_sheet.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
+                else:
+                    st.caption("Tip: Add `fpdf2` to requirements.txt to enable direct `.pdf` export.")
+
         with tab2:
             st.markdown(
-                f"<div class='summary-box'>{res['eng_summary']}</div>",
+                f"<div class='summary-box'>{html.escape(res['eng_summary'])}</div>",
                 unsafe_allow_html=True,
             )
+
         with tab3:
-            if res["quizzes"]:
-                for idx, q in enumerate(res["quizzes"], 1):
+            cards = res.get("flashcards", [])
+            if cards:
+                idx = st.session_state.flashcard_idx % len(cards)
+                card = cards[idx]
+                is_flipped = st.session_state.flashcard_flipped
+                badge = f"Card {idx + 1} of {len(cards)} • {'ANSWER' if is_flipped else 'PROMPT'}"
+                content = card["back"] if is_flipped else card["front"]
+                safe_content = html.escape(content).replace("\n", "<br>")
+
+                st.markdown(
+                    f"""
+                    <div class="flashcard-box">
+                        <div class="flashcard-badge">{badge}</div>
+                        <div class="flashcard-text">{safe_content}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                fc1, fc2, fc3 = st.columns(3)
+                with fc1:
+                    if st.button("⬅️ Previous", use_container_width=True):
+                        st.session_state.flashcard_idx = (idx - 1) % len(cards)
+                        st.session_state.flashcard_flipped = False
+                        st.rerun()
+                with fc2:
+                    flip_label = "🔄 Show Prompt" if is_flipped else "👀 Flip Card"
+                    if st.button(flip_label, use_container_width=True):
+                        st.session_state.flashcard_flipped = not is_flipped
+                        st.rerun()
+                with fc3:
+                    if st.button("Next ➡️", use_container_width=True):
+                        st.session_state.flashcard_idx = (idx + 1) % len(cards)
+                        st.session_state.flashcard_flipped = False
+                        st.rerun()
+            else:
+                st.info("Paste a slightly longer passage to generate interactive flashcards.")
+
+        with tab4:
+            mcqs = res.get("mcqs", [])
+            if mcqs:
+                for idx, q in enumerate(mcqs):
                     st.markdown(
-                        f"<div class='quiz-card'><b>Q{idx}:</b> {q['question']}</div>",
+                        f"<div class='quiz-card'><b>Q{idx + 1}:</b> {html.escape(q['question'])}</div>",
                         unsafe_allow_html=True,
                     )
-                    with st.expander(f"👀 Show Answer {idx}"):
-                        st.success(f"**Correct Answer:** {q['answer']}")
+                    choice = st.radio(
+                        f"Select answer for Q{idx + 1}:",
+                        options=q["options"],
+                        key=f"mcq_choice_{idx}",
+                        index=None,
+                        label_visibility="collapsed",
+                    )
+                    st.session_state.quiz_answers[idx] = choice
+
+                qcol1, qcol2 = st.columns(2)
+                with qcol1:
+                    if st.button("✅ Check My Score", type="primary", use_container_width=True):
+                        st.session_state.quiz_submitted = True
+                with qcol2:
+                    if st.button("🔄 Reset Quiz", use_container_width=True):
+                        st.session_state.quiz_submitted = False
+                        st.session_state.quiz_answers = {}
+                        for idx in range(len(mcqs)):
+                            st.session_state.pop(f"mcq_choice_{idx}", None)
+                        st.rerun()
+
+                if st.session_state.quiz_submitted:
+                    correct_count = 0
+                    for idx, q in enumerate(mcqs):
+                        picked = st.session_state.quiz_answers.get(idx)
+                        if picked == q["answer"]:
+                            correct_count += 1
+                            st.success(f"**Q{idx + 1}: Correct!** ({q['answer']})")
+                        else:
+                            st.error(
+                                f"**Q{idx + 1}: Incorrect.** You selected `{picked or 'None'}` — "
+                                f"Correct answer: **{q['answer']}**"
+                            )
+                    pct = int((correct_count / len(mcqs)) * 100)
+                    st.info(f"🏆 **Final Score: {correct_count} / {len(mcqs)} ({pct}%)**")
+                    if pct == 100:
+                        st.balloons()
             else:
-                st.info(
-                    "Please paste a slightly longer paragraph to generate practice quiz questions."
-                )
+                st.info("Please paste a slightly longer paragraph to generate a multiple-choice quiz.")
     else:
         st.info(
-            "👈 Paste your chapter on the left or click **'Load Sample Science Note'** to try it out!"
+            "👈 Upload a PDF/Word file, pick a sample from the library, or paste your chapter on the left to get started!"
         )
