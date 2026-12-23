@@ -1,7 +1,7 @@
 streamlit
 google-genai
 deep-translator
-gTTS
+edge-tts
 transformers
 torch
 sentencepiece
