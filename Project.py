@@ -7,6 +7,7 @@ import random
 import re
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
@@ -999,7 +1000,18 @@ async def _edge_santa_voice():
 @st.cache_data(show_spinner=False)
 def get_santa_audio_b64():
     audio_bytes = None
-    if HAS_EDGE_TTS:
+    candidates = [
+        Path(__file__).resolve().parent / "ho-ho-ho-merry-christmas.mp3",
+        Path("ho-ho-ho-merry-christmas.mp3"),
+    ]
+    for audio_path in candidates:
+        if audio_path.is_file():
+            try:
+                audio_bytes = audio_path.read_bytes()
+                break
+            except Exception:
+                pass
+    if not audio_bytes and HAS_EDGE_TTS:
         try:
             audio_bytes = asyncio.run(_edge_santa_voice())
         except Exception:
@@ -1024,33 +1036,13 @@ def render_santa_sound_effect(play_now=False, repeat_every_ms=240000):
     sound_html = (
         f'<audio id="santaAudio" preload="auto" src="data:audio/mp3;base64,{b64_audio}"></audio>'
         "<script>"
-        "function playJingleAndVoice() {"
-        "  try {"
-        "    const Ctx = window.AudioContext || window.webkitAudioContext;"
-        "    if (Ctx) {"
-        "      const ctx = new Ctx();"
-        "      const notes = [659.25, 659.25, 659.25, 783.99, 523.25, 587.33, 659.25];"
-        "      notes.forEach((freq, i) => {"
-        "        const osc = ctx.createOscillator();"
-        "        const gain = ctx.createGain();"
-        "        osc.type = 'triangle';"
-        "        osc.frequency.value = freq;"
-        "        gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.14);"
-        "        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.13);"
-        "        osc.connect(gain);"
-        "        gain.connect(ctx.destination);"
-        "        osc.start(ctx.currentTime + i * 0.14);"
-        "        osc.stop(ctx.currentTime + i * 0.14 + 0.14);"
-        "      });"
-        "    }"
-        "  } catch (e) {}"
+        "function playSantaCheer() {"
         "  const el = document.getElementById('santaAudio');"
         "  if (el) {"
         "    el.currentTime = 0;"
-        "    setTimeout(() => { el.play().catch(() => {}); }, 450);"
+        "    el.play().catch(() => {});"
         "  }"
         "}"
-        "function playSantaCheer() { playJingleAndVoice(); }"
         f"{trigger_js}"
         f"setInterval(playSantaCheer, {repeat_every_ms});"
         "</script>"
