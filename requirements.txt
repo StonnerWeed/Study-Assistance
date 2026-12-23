@@ -1,7 +1,11 @@
 streamlit
+google-genai
+deep-translator
+gTTS
 transformers
 torch
 sentencepiece
-deep-translator
-gTTS
 indic-transliteration
+pypdf
+python-docx
+fpdf2
