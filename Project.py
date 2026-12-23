@@ -193,7 +193,7 @@ for key, val in defaults.items():
 
 
 def inject_theme(theme_name: str, enable_animations: bool = True):
-    """Apply Christmas, Classic Light, or Midnight Dark styling."""
+    """Apply high-contrast Christmas, Classic Light, or Midnight Dark styling."""
     snowflakes_html = ""
     if theme_name == "🎄 Christmas" and enable_animations:
         flakes = [
@@ -221,15 +221,84 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
 
     if theme_name == "🎄 Christmas":
         css = """
-        .stApp {
-            background: linear-gradient(160deg, #f0fdf4 0%, #fef2f2 48%, #fffbeb 100%);
-            background-attachment: fixed;
+        header[data-testid="stHeader"] {
+            background: transparent !important;
         }
+        .stApp {
+            background: linear-gradient(160deg, #f0fdf4 0%, #fef2f2 48%, #fffbeb 100%) !important;
+            background-attachment: fixed;
+            color: #1e293b !important;
+        }
+        .stApp [data-testid="stAppViewContainer"] h1,
+        .stApp [data-testid="stAppViewContainer"] h2,
+        .stApp [data-testid="stAppViewContainer"] h3,
+        .stApp [data-testid="stAppViewContainer"] p,
+        .stApp [data-testid="stAppViewContainer"] label,
+        .stApp [data-testid="stAppViewContainer"] li,
+        .stApp [data-testid="stAppViewContainer"] small,
+        .stApp [data-testid="stCaptionContainer"],
+        .stApp button[data-baseweb="tab"] {
+            color: #1e293b !important;
+        }
+        /* Main area widgets */
+        .stApp textarea,
+        .stApp input[type="text"],
+        .stApp div[data-baseweb="select"] > div {
+            background-color: #ffffff !important;
+            color: #1e293b !important;
+            border: 1px solid #cbd5e1 !important;
+        }
+        .stApp div[data-baseweb="select"] span,
+        .stApp div[data-baseweb="select"] input,
+        .stApp div[data-baseweb="select"] svg {
+            color: #1e293b !important;
+            fill: #1e293b !important;
+        }
+        .stApp textarea::placeholder,
+        .stApp input::placeholder {
+            color: #64748b !important;
+            opacity: 1 !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] {
+            background-color: #ffffff !important;
+            border: 1px dashed #15803d !important;
+            color: #1e293b !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] * {
+            color: #1e293b !important;
+        }
+        div[data-testid="stAlert"] {
+            background-color: #ffffff !important;
+            border: 1px solid #cbd5e1 !important;
+            color: #1e293b !important;
+        }
+        div[data-testid="stAlert"] * {
+            color: #1e293b !important;
+        }
+        div.stButton > button:not([kind="primary"]),
+        div.stDownloadButton > button {
+            background-color: #ffffff !important;
+            color: #1e293b !important;
+            border: 1px solid #cbd5e1 !important;
+        }
+        div.stButton > button:not([kind="primary"]) *,
+        div.stDownloadButton > button * {
+            color: #1e293b !important;
+        }
+        /* Festive Sidebar */
         section[data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #14532d 0%, #166534 55%, #1e3a2f 100%);
+            background: linear-gradient(180deg, #14532d 0%, #166534 55%, #1e3a2f 100%) !important;
             border-right: 3px solid #d97706;
         }
-        section[data-testid="stSidebar"] * { color: #f8fafc !important; }
+        section[data-testid="stSidebar"] h1,
+        section[data-testid="stSidebar"] h2,
+        section[data-testid="stSidebar"] h3,
+        section[data-testid="stSidebar"] p,
+        section[data-testid="stSidebar"] label,
+        section[data-testid="stSidebar"] small,
+        section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+            color: #f8fafc !important;
+        }
         section[data-testid="stSidebar"] input,
         section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
             background-color: #ffffff !important;
@@ -244,25 +313,26 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             fill: #1e293b !important;
         }
         .hero-banner {
-            background: linear-gradient(120deg, #991b1b 0%, #b91c1c 45%, #166534 100%);
-            color: #ffffff;
+            background: linear-gradient(120deg, #991b1b 0%, #b91c1c 45%, #166534 100%) !important;
+            color: #ffffff !important;
             border: 2px solid #f59e0b;
             box-shadow: 0 8px 24px rgba(153, 27, 27, 0.18);
         }
-        .hero-banner p { color: #fef3c7 !important; }
+        .hero-banner h1 { color: #ffffff !important; }
+        .hero-banner p, .hero-banner b { color: #fef3c7 !important; }
         .summary-box {
-            background-color: rgba(255, 255, 255, 0.96);
+            background-color: rgba(255, 255, 255, 0.97) !important;
             border-left: 5px solid #b91c1c;
             border-top: 1px solid #fde68a;
             border-right: 1px solid #e2e8f0;
             border-bottom: 1px solid #e2e8f0;
-            color: #1e293b;
+            color: #1e293b !important;
         }
         .quiz-card, .flashcard-box {
-            background-color: rgba(255, 255, 255, 0.95);
+            background-color: rgba(255, 255, 255, 0.96) !important;
             border: 1px solid #bbf7d0;
             border-left: 5px solid #15803d;
-            color: #1e293b;
+            color: #1e293b !important;
         }
         div.stButton > button[kind="primary"] {
             background: linear-gradient(90deg, #b91c1c 0%, #dc2626 50%, #15803d 100%) !important;
@@ -271,47 +341,113 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             border-radius: 10px !important;
             font-weight: 600 !important;
         }
+        div.stButton > button[kind="primary"] * { color: #ffffff !important; }
         """
     elif theme_name == "🌙 Midnight Dark":
         css = """
-        .stApp {
-            background: linear-gradient(160deg, #0f172a 0%, #111827 55%, #1e1b4b 100%);
-            color: #e2e8f0;
+        header[data-testid="stHeader"] {
+            background: #0f172a !important;
         }
-        .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label, .stApp span {
-            color: #e2e8f0;
+        .stApp {
+            background: linear-gradient(160deg, #0f172a 0%, #111827 55%, #1e1b4b 100%) !important;
+            color: #f1f5f9 !important;
+        }
+        .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
+        .stApp li, .stApp small, .stApp [data-testid="stCaptionContainer"],
+        .stApp button[data-baseweb="tab"] {
+            color: #f1f5f9 !important;
         }
         section[data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #020617 0%, #0f172a 100%);
+            background: linear-gradient(180deg, #020617 0%, #0f172a 100%) !important;
             border-right: 1px solid #334155;
         }
-        section[data-testid="stSidebar"] * { color: #e2e8f0 !important; }
-        section[data-testid="stSidebar"] input,
-        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
+        section[data-testid="stSidebar"] h1,
+        section[data-testid="stSidebar"] h2,
+        section[data-testid="stSidebar"] h3,
+        section[data-testid="stSidebar"] p,
+        section[data-testid="stSidebar"] label,
+        section[data-testid="stSidebar"] small,
+        section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+            color: #f1f5f9 !important;
+        }
+        /* Dark inputs, selects, textareas */
+        .stApp textarea,
+        .stApp input,
+        .stApp div[data-baseweb="select"] > div {
+            background-color: #1e293b !important;
+            color: #f8fafc !important;
+            border: 1px solid #475569 !important;
+            border-radius: 8px !important;
+        }
+        .stApp div[data-baseweb="select"] span,
+        .stApp div[data-baseweb="select"] input,
+        .stApp div[data-baseweb="select"] svg {
+            color: #f8fafc !important;
+            fill: #f8fafc !important;
+        }
+        .stApp textarea::placeholder,
+        .stApp input::placeholder {
+            color: #94a3b8 !important;
+            opacity: 1 !important;
+        }
+        /* Dark file uploader, alerts, and secondary buttons */
+        section[data-testid="stFileUploaderDropzone"] {
+            background-color: #1e293b !important;
+            border: 1px dashed #64748b !important;
+            color: #f1f5f9 !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] * {
+            color: #f1f5f9 !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] button {
+            background-color: #334155 !important;
+            color: #f8fafc !important;
+            border: 1px solid #64748b !important;
+        }
+        div[data-testid="stAlert"] {
+            background-color: #1e293b !important;
+            border: 1px solid #475569 !important;
+            color: #f1f5f9 !important;
+        }
+        div[data-testid="stAlert"] * {
+            color: #f1f5f9 !important;
+        }
+        div.stButton > button:not([kind="primary"]),
+        div.stDownloadButton > button {
             background-color: #1e293b !important;
             color: #f8fafc !important;
             border: 1px solid #475569 !important;
         }
-        .hero-banner {
-            background: linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #0f766e 100%);
-            color: #ffffff;
-            border: 1px solid #6366f1;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        div.stButton > button:not([kind="primary"]) *,
+        div.stDownloadButton > button * {
+            color: #f8fafc !important;
         }
-        .hero-banner p { color: #cbd5e1 !important; }
+        div.stButton > button:not([kind="primary"]):hover,
+        div.stDownloadButton > button:hover {
+            background-color: #334155 !important;
+            border-color: #818cf8 !important;
+        }
+        .hero-banner {
+            background: linear-gradient(120deg, #1e1b4b 0%, #312e81 55%, #0f766e 100%) !important;
+            color: #ffffff !important;
+            border: 1px solid #6366f1;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        }
+        .hero-banner h1 { color: #ffffff !important; }
+        .hero-banner p, .hero-banner b { color: #e2e8f0 !important; }
         .summary-box {
-            background-color: #1e293b;
+            background-color: #1e293b !important;
             border-left: 5px solid #818cf8;
             border-top: 1px solid #334155;
             border-right: 1px solid #334155;
             border-bottom: 1px solid #334155;
-            color: #f1f5f9;
+            color: #f1f5f9 !important;
         }
         .quiz-card, .flashcard-box {
-            background-color: #1e293b;
+            background-color: #1e293b !important;
             border: 1px solid #334155;
             border-left: 5px solid #2dd4bf;
-            color: #f1f5f9;
+            color: #f1f5f9 !important;
         }
         div.stButton > button[kind="primary"] {
             background: linear-gradient(90deg, #4f46e5 0%, #0ea5e9 100%) !important;
@@ -320,36 +456,102 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             border-radius: 10px !important;
             font-weight: 600 !important;
         }
+        div.stButton > button[kind="primary"] * { color: #ffffff !important; }
         """
     else:  # Classic Light
         css = """
+        header[data-testid="stHeader"] {
+            background: transparent !important;
+        }
         .stApp {
-            background: linear-gradient(160deg, #f8fafc 0%, #eef2ff 100%);
+            background: linear-gradient(160deg, #f8fafc 0%, #eef2ff 100%) !important;
+            color: #1e293b !important;
+        }
+        .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
+        .stApp li, .stApp small, .stApp [data-testid="stCaptionContainer"],
+        .stApp button[data-baseweb="tab"] {
+            color: #1e293b !important;
         }
         section[data-testid="stSidebar"] {
-            background: #f1f5f9;
+            background: #f1f5f9 !important;
             border-right: 1px solid #cbd5e1;
         }
+        section[data-testid="stSidebar"] h1,
+        section[data-testid="stSidebar"] h2,
+        section[data-testid="stSidebar"] h3,
+        section[data-testid="stSidebar"] p,
+        section[data-testid="stSidebar"] label,
+        section[data-testid="stSidebar"] small,
+        section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+            color: #1e293b !important;
+        }
+        /* Light inputs, selects, textareas */
+        .stApp textarea,
+        .stApp input,
+        .stApp div[data-baseweb="select"] > div {
+            background-color: #ffffff !important;
+            color: #1e293b !important;
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 8px !important;
+        }
+        .stApp div[data-baseweb="select"] span,
+        .stApp div[data-baseweb="select"] input,
+        .stApp div[data-baseweb="select"] svg {
+            color: #1e293b !important;
+            fill: #1e293b !important;
+        }
+        .stApp textarea::placeholder,
+        .stApp input::placeholder {
+            color: #64748b !important;
+            opacity: 1 !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] {
+            background-color: #ffffff !important;
+            border: 1px dashed #6366f1 !important;
+            color: #1e293b !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] * {
+            color: #1e293b !important;
+        }
+        div[data-testid="stAlert"] {
+            background-color: #ffffff !important;
+            border: 1px solid #cbd5e1 !important;
+            color: #1e293b !important;
+        }
+        div[data-testid="stAlert"] * {
+            color: #1e293b !important;
+        }
+        div.stButton > button:not([kind="primary"]),
+        div.stDownloadButton > button {
+            background-color: #ffffff !important;
+            color: #1e293b !important;
+            border: 1px solid #cbd5e1 !important;
+        }
+        div.stButton > button:not([kind="primary"]) *,
+        div.stDownloadButton > button * {
+            color: #1e293b !important;
+        }
         .hero-banner {
-            background: linear-gradient(120deg, #312e81 0%, #4f46e5 60%, #2563eb 100%);
-            color: #ffffff;
+            background: linear-gradient(120deg, #312e81 0%, #4f46e5 60%, #2563eb 100%) !important;
+            color: #ffffff !important;
             border: 1px solid #818cf8;
             box-shadow: 0 8px 24px rgba(79, 70, 229, 0.16);
         }
-        .hero-banner p { color: #e0e7ff !important; }
+        .hero-banner h1 { color: #ffffff !important; }
+        .hero-banner p, .hero-banner b { color: #e0e7ff !important; }
         .summary-box {
-            background-color: #ffffff;
+            background-color: #ffffff !important;
             border-left: 5px solid #4f46e5;
             border-top: 1px solid #e2e8f0;
             border-right: 1px solid #e2e8f0;
             border-bottom: 1px solid #e2e8f0;
-            color: #1e293b;
+            color: #1e293b !important;
         }
         .quiz-card, .flashcard-box {
-            background-color: #ffffff;
+            background-color: #ffffff !important;
             border: 1px solid #cbd5e1;
             border-left: 5px solid #4f46e5;
-            color: #1e293b;
+            color: #1e293b !important;
         }
         div.stButton > button[kind="primary"] {
             background: linear-gradient(90deg, #4f46e5 0%, #2563eb 100%) !important;
@@ -357,6 +559,7 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             border-radius: 10px !important;
             font-weight: 600 !important;
         }
+        div.stButton > button[kind="primary"] * { color: #ffffff !important; }
         """
 
     shared_css = """
@@ -370,7 +573,6 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
         .hero-banner h1 {
             margin: 0 0 6px 0;
             font-size: 2rem;
-            color: #ffffff !important;
             letter-spacing: 0.3px;
         }
         .hero-banner p { margin: 0; font-size: 1.02rem; }
@@ -801,22 +1003,21 @@ inject_theme(theme_choice, enable_animations=enable_festive_fx)
 # Load selected model
 tokenizer, model = load_model(selected_model_name)
 
-# Hero Banner
+# Hero Banner (kept flush-left so Markdown never treats indented HTML as a code block)
 garland_html = (
     '<div class="xmas-garland">🎄 🌺 ❄️ 🎁 ⭐ 🔔 🌸 ❄️ 🎄</div>'
     if theme_choice == "🎄 Christmas"
     else ""
 )
-st.markdown(
-    f"""
-    <div class="hero-banner">
-        {garland_html}
-        <h1>🎓 Native Study Assistant</h1>
-        <p>Upload a PDF/Word chapter or paste your study notes to get a <b>simplified summary, audio lesson, flashcards, and scored quiz</b> in 80+ languages.</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
+hero_html = (
+    f'<div class="hero-banner">'
+    f'{garland_html}'
+    f'<h1>🎓 Native Study Assistant</h1>'
+    f'<p>Upload a PDF/Word chapter or paste your study notes to get a '
+    f'<b>simplified summary, audio lesson, flashcards, and scored quiz</b> in 80+ languages.</p>'
+    f'</div>'
 )
+st.markdown(hero_html, unsafe_allow_html=True)
 
 col_input, col_output = st.columns([1.05, 1], gap="large")
 
@@ -840,7 +1041,7 @@ with col_input:
         else:
             st.warning("No readable text was found in that file.")
 
-    sample_col, load_col, clear_col = st.columns([2.2, 1.1, 0.9])
+    sample_col, load_col, clear_col = st.columns([2.0, 1.35, 0.85])
     with sample_col:
         selected_sample = st.selectbox(
             "Sample Library",
@@ -1024,15 +1225,13 @@ with col_output:
                 content = card["back"] if is_flipped else card["front"]
                 safe_content = html.escape(content).replace("\n", "<br>")
 
-                st.markdown(
-                    f"""
-                    <div class="flashcard-box">
-                        <div class="flashcard-badge">{badge}</div>
-                        <div class="flashcard-text">{safe_content}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                card_html = (
+                    f'<div class="flashcard-box">'
+                    f'<div class="flashcard-badge">{badge}</div>'
+                    f'<div class="flashcard-text">{safe_content}</div>'
+                    f'</div>'
                 )
+                st.markdown(card_html, unsafe_allow_html=True)
 
                 fc1, fc2, fc3 = st.columns(3)
                 with fc1:
