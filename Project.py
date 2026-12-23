@@ -997,57 +997,73 @@ async def _edge_santa_voice():
     return buf.getvalue()
 
 
-@st.cache_data(show_spinner=False)
-def get_santa_audio_b64():
-    audio_bytes = None
+def get_santa_audio_bytes():
     candidates = [
         Path(__file__).resolve().parent / "ho-ho-ho-merry-christmas.mp3",
+        Path.cwd() / "ho-ho-ho-merry-christmas.mp3",
         Path("ho-ho-ho-merry-christmas.mp3"),
     ]
     for audio_path in candidates:
         if audio_path.is_file():
             try:
-                audio_bytes = audio_path.read_bytes()
-                break
+                data = audio_path.read_bytes()
+                if data:
+                    return data
             except Exception:
                 pass
-    if not audio_bytes and HAS_EDGE_TTS:
+    if HAS_EDGE_TTS:
         try:
-            audio_bytes = asyncio.run(_edge_santa_voice())
+            data = asyncio.run(_edge_santa_voice())
+            if data:
+                return data
         except Exception:
-            audio_bytes = None
+            pass
+    try:
+        buf = io.BytesIO()
+        tts = gTTS(text="Ho ho ho! Merry Christmas!", lang="en", slow=False)
+        tts.write_to_fp(buf)
+        buf.seek(0)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def render_santa_sound_button(repeat_every_ms=240000):
+    audio_bytes = get_santa_audio_bytes()
     if not audio_bytes:
-        try:
-            buf = io.BytesIO()
-            tts = gTTS(text="Ho ho ho! Merry Christmas!", lang="en", slow=False)
-            tts.write_to_fp(buf)
-            buf.seek(0)
-            audio_bytes = buf.getvalue()
-        except Exception:
-            return ""
-    return base64.b64encode(audio_bytes).decode("ascii")
-
-
-def render_santa_sound_effect(play_now=False, repeat_every_ms=240000):
-    b64_audio = get_santa_audio_b64()
-    if not b64_audio:
+        st.warning("Could not load Santa audio.")
         return
-    trigger_js = "playSantaCheer();" if play_now else ""
-    sound_html = (
+    b64_audio = base64.b64encode(audio_bytes).decode("ascii")
+    player_html = (
+        "<style>"
+        "html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }"
+        ".santa-btn {"
+        "  width: 100%; padding: 9px 12px; border-radius: 10px;"
+        "  border: 1px solid #fbbf24; cursor: pointer; font-family: system-ui, sans-serif;"
+        "  font-size: 14px; font-weight: 700; color: #ffffff;"
+        "  background: linear-gradient(90deg, #b91c1c 0%, #dc2626 55%, #15803d 100%);"
+        "  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);"
+        "}"
+        ".santa-btn:hover { filter: brightness(1.08); }"
+        "</style>"
         f'<audio id="santaAudio" preload="auto" src="data:audio/mp3;base64,{b64_audio}"></audio>'
+        '<button class="santa-btn" onclick="playSantaCheer()">🎅 Play &#39;Ho Ho Ho!&#39;</button>'
         "<script>"
+        "let timerStarted = false;"
         "function playSantaCheer() {"
         "  const el = document.getElementById('santaAudio');"
         "  if (el) {"
         "    el.currentTime = 0;"
-        "    el.play().catch(() => {});"
+        "    el.play().catch((err) => { console.log(err); });"
+        "  }"
+        "  if (!timerStarted) {"
+        "    timerStarted = true;"
+        f"    setInterval(playSantaCheer, {repeat_every_ms});"
         "  }"
         "}"
-        f"{trigger_js}"
-        f"setInterval(playSantaCheer, {repeat_every_ms});"
         "</script>"
     )
-    components.html(sound_html, height=0, width=0)
+    components.html(player_html, height=48)
 
 
 def build_printable_html_sheet(res):
@@ -1163,13 +1179,12 @@ with st.sidebar:
 
     enable_festive_fx = False
     enable_santa_sound = False
-    trigger_santa_cheer = False
     if theme_choice == "🎄 Christmas":
         enable_festive_fx = st.checkbox("❄️ Falling Snow, Flowers & Santa", value=True)
         enable_santa_sound = st.checkbox("🔔 Santa 'Ho Ho Ho!' Sound", value=True)
         if enable_santa_sound:
-            if st.button("🎅 Play 'Ho Ho Ho!'", use_container_width=True):
-                trigger_santa_cheer = True
+            render_santa_sound_button(repeat_every_ms=240000)
+            st.caption("Click once to play & unlock the 4-minute Santa cheer timer.")
 
     st.markdown("---")
     target_lang = st.selectbox(
@@ -1222,8 +1237,6 @@ with st.sidebar:
         st.caption("📚 Study smarter in 80+ languages.")
 
 inject_theme(theme_choice, enable_animations=enable_festive_fx)
-if theme_choice == "🎄 Christmas" and enable_santa_sound:
-    render_santa_sound_effect(play_now=trigger_santa_cheer, repeat_every_ms=240000)
 
 use_gemini_api = (
     selected_model_name == "gemini-2.5-flash" and HAS_GENAI and bool(gemini_api_key)
