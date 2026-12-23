@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import html
 import io
 import json
@@ -8,6 +9,7 @@ import urllib.parse
 import urllib.request
 
 import streamlit as st
+import streamlit.components.v1 as components
 from deep_translator import GoogleTranslator, MyMemoryTranslator
 from gtts import gTTS
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
@@ -980,6 +982,82 @@ def generate_natural_audio(text, lang_code, gtts_lang, voice_gender="Female", sp
     return None, None
 
 
+async def _edge_santa_voice():
+    communicate = edge_tts.Communicate(
+        text="Ho ho ho! Merry Christmas! Happy studying!",
+        voice="en-US-GuyNeural",
+        rate="-8%",
+        pitch="-18Hz",
+    )
+    buf = io.BytesIO()
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            buf.write(chunk["data"])
+    return buf.getvalue()
+
+
+@st.cache_data(show_spinner=False)
+def get_santa_audio_b64():
+    audio_bytes = None
+    if HAS_EDGE_TTS:
+        try:
+            audio_bytes = asyncio.run(_edge_santa_voice())
+        except Exception:
+            audio_bytes = None
+    if not audio_bytes:
+        try:
+            buf = io.BytesIO()
+            tts = gTTS(text="Ho ho ho! Merry Christmas!", lang="en", slow=False)
+            tts.write_to_fp(buf)
+            buf.seek(0)
+            audio_bytes = buf.getvalue()
+        except Exception:
+            return ""
+    return base64.b64encode(audio_bytes).decode("ascii")
+
+
+def render_santa_sound_effect(play_now=False, repeat_every_ms=240000):
+    b64_audio = get_santa_audio_b64()
+    if not b64_audio:
+        return
+    trigger_js = "playSantaCheer();" if play_now else ""
+    sound_html = (
+        f'<audio id="santaAudio" preload="auto" src="data:audio/mp3;base64,{b64_audio}"></audio>'
+        "<script>"
+        "function playJingleAndVoice() {"
+        "  try {"
+        "    const Ctx = window.AudioContext || window.webkitAudioContext;"
+        "    if (Ctx) {"
+        "      const ctx = new Ctx();"
+        "      const notes = [659.25, 659.25, 659.25, 783.99, 523.25, 587.33, 659.25];"
+        "      notes.forEach((freq, i) => {"
+        "        const osc = ctx.createOscillator();"
+        "        const gain = ctx.createGain();"
+        "        osc.type = 'triangle';"
+        "        osc.frequency.value = freq;"
+        "        gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.14);"
+        "        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.13);"
+        "        osc.connect(gain);"
+        "        gain.connect(ctx.destination);"
+        "        osc.start(ctx.currentTime + i * 0.14);"
+        "        osc.stop(ctx.currentTime + i * 0.14 + 0.14);"
+        "      });"
+        "    }"
+        "  } catch (e) {}"
+        "  const el = document.getElementById('santaAudio');"
+        "  if (el) {"
+        "    el.currentTime = 0;"
+        "    setTimeout(() => { el.play().catch(() => {}); }, 450);"
+        "  }"
+        "}"
+        "function playSantaCheer() { playJingleAndVoice(); }"
+        f"{trigger_js}"
+        f"setInterval(playSantaCheer, {repeat_every_ms});"
+        "</script>"
+    )
+    components.html(sound_html, height=0, width=0)
+
+
 def build_printable_html_sheet(res):
     takeaways_li = "".join(
         f"<li>{html.escape(pt)}</li>" for pt in extract_key_takeaways(res["final_summary"])
@@ -1092,8 +1170,14 @@ with st.sidebar:
     )
 
     enable_festive_fx = False
+    enable_santa_sound = False
+    trigger_santa_cheer = False
     if theme_choice == "🎄 Christmas":
-        enable_festive_fx = st.checkbox("❄️ Falling Snow & Holiday Flowers", value=True)
+        enable_festive_fx = st.checkbox("❄️ Falling Snow, Flowers & Santa", value=True)
+        enable_santa_sound = st.checkbox("🔔 Santa 'Ho Ho Ho!' Sound", value=True)
+        if enable_santa_sound:
+            if st.button("🎅 Play 'Ho Ho Ho!'", use_container_width=True):
+                trigger_santa_cheer = True
 
     st.markdown("---")
     target_lang = st.selectbox(
@@ -1146,6 +1230,8 @@ with st.sidebar:
         st.caption("📚 Study smarter in 80+ languages.")
 
 inject_theme(theme_choice, enable_animations=enable_festive_fx)
+if theme_choice == "🎄 Christmas" and enable_santa_sound:
+    render_santa_sound_effect(play_now=trigger_santa_cheer, repeat_every_ms=240000)
 
 use_gemini_api = (
     selected_model_name == "gemini-2.5-flash" and HAS_GENAI and bool(gemini_api_key)
