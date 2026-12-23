@@ -127,42 +127,6 @@ LANGUAGES = [
 
 MYMEMORY_MAP = {code: mm_code for _, code, _, mm_code in LANGUAGES}
 
-SAMPLE_NOTES = {
-    "🧬 Biology — Photosynthesis": (
-        "Photosynthesis is the biological process by which green plants, algae, and certain bacteria "
-        "transform light energy from the sun into chemical energy. During this process, plants capture "
-        "sunlight using chlorophyll present in their leaves. They absorb water from the soil through "
-        "their roots and take in carbon dioxide from the air through tiny pores called stomata. "
-        "Using solar energy, plants convert water and carbon dioxide into glucose, which serves as "
-        "food for the plant to grow, and release oxygen back into the atmosphere as a byproduct. "
-        "This oxygen is essential for the survival of almost all living organisms on Earth."
-    ),
-    "🏛️ History — Industrial Revolution": (
-        "The Industrial Revolution began in Great Britain in the late eighteenth century and transformed "
-        "agrarian economies into industrialized, urban societies. Innovations such as the steam engine, "
-        "mechanized textile looms, and improved iron production dramatically increased manufacturing output. "
-        "Railways and steamships revolutionized transportation, linking distant markets and accelerating "
-        "global trade. While industrialization raised productivity and eventually improved living standards, "
-        "it also brought crowded cities, difficult factory working conditions, and significant environmental "
-        "changes that reshaped modern society."
-    ),
-    "💻 Computer Science — Machine Learning": (
-        "Machine learning is a subfield of artificial intelligence that enables computers to learn patterns "
-        "from data without being explicitly programmed for every rule. In supervised learning, algorithms "
-        "train on labeled examples to predict outcomes such as email spam detection or medical diagnoses. "
-        "Unsupervised learning discovers hidden structures in unlabeled datasets, like customer segmentation. "
-        "Modern deep learning uses multi-layered neural networks to achieve high accuracy in speech recognition, "
-        "language translation, and computer vision tasks."
-    ),
-    "📈 Economics — Supply & Demand": (
-        "The law of supply and demand explains how prices are determined in a market economy. When the "
-        "demand for a product increases while its supply remains limited, prices tend to rise as buyers "
-        "compete for scarce goods. Conversely, when supply exceeds consumer demand, sellers lower prices "
-        "to clear excess inventory. The equilibrium price occurs at the point where the quantity supplied "
-        "equals the quantity demanded, balancing the incentives of both producers and consumers."
-    ),
-}
-
 MODEL_OPTIONS = {
     "⚡ Fast & Lightweight (t5-small)": "t5-small",
     "🧠 Higher Quality (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
@@ -992,24 +956,12 @@ with col_input:
         else:
             st.warning("No readable text was found in that file.")
 
-    sample_col, load_col, clear_col = st.columns([2.0, 1.35, 0.85])
-    with sample_col:
-        selected_sample = st.selectbox(
-            "Sample Library",
-            options=list(SAMPLE_NOTES.keys()),
-            label_visibility="collapsed",
-        )
-    with load_col:
-        if st.button("✨ Load Sample", use_container_width=True):
-            st.session_state.input_text = SAMPLE_NOTES[selected_sample]
-            st.session_state.last_uploaded_file = None
-    with clear_col:
-        if st.button("🗑️ Clear", use_container_width=True):
-            st.session_state.input_text = ""
-            st.session_state.results = None
-            st.session_state.last_uploaded_file = None
-            st.session_state.quiz_submitted = False
-            st.session_state.quiz_answers = {}
+    if st.button("🗑️ Clear Text", use_container_width=True):
+        st.session_state.input_text = ""
+        st.session_state.results = None
+        st.session_state.last_uploaded_file = None
+        st.session_state.quiz_submitted = False
+        st.session_state.quiz_answers = {}
 
     input_text = st.text_area(
         "Paste your lesson or study notes here:",
@@ -1252,5 +1204,5 @@ with col_output:
                 st.info("Please paste a slightly longer paragraph to generate a multiple-choice quiz.")
     else:
         st.info(
-            "👈 Upload a PDF/Word file, pick a sample from the library, or paste your chapter on the left to get started!"
+            "👈 Upload a PDF/Word file or paste your chapter on the left to get started!"
         )
