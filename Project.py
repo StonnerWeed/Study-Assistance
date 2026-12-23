@@ -40,6 +40,13 @@ try:
 except ImportError:
     HAS_FPDF = False
 
+try:
+    from google import genai
+
+    HAS_GENAI = True
+except ImportError:
+    HAS_GENAI = False
+
 LANGUAGES = [
     ("Simplified English", "en", "en", "en-GB"),
     ("Spanish (Español)", "es", "es", "es-ES"),
@@ -128,8 +135,9 @@ LANGUAGES = [
 MYMEMORY_MAP = {code: mm_code for _, code, _, mm_code in LANGUAGES}
 
 MODEL_OPTIONS = {
+    "✨ Gemini 2.5 Flash (Cloud API — Best Quality)": "gemini-2.5-flash",
     "⚡ Fast & Lightweight (t5-small)": "t5-small",
-    "🧠 Higher Quality (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
+    "🧠 Higher Quality Local (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
 }
 
 st.set_page_config(
@@ -662,6 +670,33 @@ def robust_translate(text, target_lang):
     except Exception:
         return text
 
+def get_gemini_api_key():
+    try:
+        return st.secrets.get("GEMINI_API_KEY", "").strip()
+    except Exception:
+        return ""
+
+
+def summarize_with_gemini(text, api_key, summary_length="Medium"):
+    length_guide = {
+        "Short": "2 to 3 concise sentences",
+        "Medium": "4 to 6 clear sentences",
+        "Detailed": "7 to 10 thorough sentences",
+    }
+    target_len = length_guide.get(summary_length, "4 to 6 clear sentences")
+    prompt = (
+        f"Summarize the following study material in clear, simple English in {target_len}. "
+        "Use plain sentences without bullet points, headings, or markdown symbols.\n\n"
+        f"{text}"
+    )
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+    )
+    return (response.text or "").strip()
+
+
 def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
     chunk_size = 280 if "t5" in model_name.lower() else 420
@@ -894,13 +929,20 @@ with st.sidebar:
     st.caption(f"🌐 {len(LANGUAGES)} languages available — click the box above and type to search.")
 
     st.markdown("---")
+    gemini_api_key = get_gemini_api_key()
+    default_model_idx = 0 if (HAS_GENAI and gemini_api_key) else 1
     model_choice_label = st.selectbox(
         "🤖 Summarization Model:",
         options=list(MODEL_OPTIONS.keys()),
-        index=0,
-        help="t5-small is faster on free hosting; DistilBART produces richer academic summaries.",
+        index=default_model_idx,
+        help="Gemini 2.5 Flash runs in the cloud with zero server RAM usage. Add GEMINI_API_KEY in Streamlit Secrets.",
     )
     selected_model_name = MODEL_OPTIONS[model_choice_label]
+    if selected_model_name == "gemini-2.5-flash":
+        if not HAS_GENAI:
+            st.warning("Add `google-genai` to requirements.txt to use Gemini API. Falling back to t5-small.")
+        elif not gemini_api_key:
+            st.warning("Add `GEMINI_API_KEY` in Streamlit Secrets to use Gemini API. Falling back to t5-small.")
 
     summary_length = st.select_slider(
         "📏 Summary Detail Level:",
@@ -917,7 +959,11 @@ with st.sidebar:
 
 inject_theme(theme_choice, enable_animations=enable_festive_fx)
 
-tokenizer, model = load_model(selected_model_name)
+use_gemini_api = (
+    selected_model_name == "gemini-2.5-flash" and HAS_GENAI and bool(gemini_api_key)
+)
+active_local_model = "t5-small" if selected_model_name == "gemini-2.5-flash" else selected_model_name
+tokenizer, model = (None, None) if use_gemini_api else load_model(active_local_model)
 
 garland_html = (
     '<div class="xmas-garland">🎄 🌺 ❄️ 🎁 ⭐ 🔔 🌸 ❄️ 🎄</div>'
@@ -986,9 +1032,18 @@ if process_btn:
             "🤖 AI is processing your notes into simpler forms...", expanded=True
         ) as status:
             st.write("1️⃣ Summarizing your notes into a simpler form...")
-            eng_summary = summarize_long_text(
-                input_text, tokenizer, model, selected_model_name, summary_length
-            )
+            eng_summary = ""
+            if use_gemini_api:
+                try:
+                    eng_summary = summarize_with_gemini(input_text, gemini_api_key, summary_length)
+                except Exception:
+                    eng_summary = ""
+            if not eng_summary:
+                if tokenizer is None or model is None:
+                    tokenizer, model = load_model(active_local_model)
+                eng_summary = summarize_long_text(
+                    input_text, tokenizer, model, active_local_model, summary_length
+                )
 
             lang_label, lang_code, gtts_code, _ = target_lang
             st.write(f"2️⃣ Translating into **{lang_label}**...")
