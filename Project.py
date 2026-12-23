@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import base64
 import html
 import io
@@ -59,7 +60,7 @@ except ImportError:
     HAS_EDGE_TTS = False
 
 EDGE_VOICE_MAP = {
-    "en": ("en-US-AriaNeural", "en-US-GuyNeural"),
+    "en": ("en-US-AvaMultilingualNeural", "en-US-AndrewMultilingualNeural"),
     "hi": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
     "hinglish": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
     "mr": ("mr-IN-AarohiNeural", "mr-IN-ManoharNeural"),
@@ -132,6 +133,17 @@ EDGE_VOICE_MAP = {
     "so": ("so-SO-UbaxNeural", "so-SO-MuuseNeural"),
     "uz": ("uz-UZ-MadinaNeural", "uz-UZ-SardorNeural"),
     "zu": ("zu-ZA-ThandoNeural", "zu-ZA-ThembaNeural"),
+}
+
+CLIPCHAMP_ENGLISH_VOICES = {
+    "Ava (US — Warm & Expressive)": "en-US-AvaMultilingualNeural",
+    "Andrew (US — Calm Studio)": "en-US-AndrewMultilingualNeural",
+    "Emma (US — Friendly & Clear)": "en-US-EmmaMultilingualNeural",
+    "Brian (US — Deep Narrator)": "en-US-BrianMultilingualNeural",
+    "Sonia (UK — British Natural)": "en-GB-SoniaNeural",
+    "Ryan (UK — British Warm)": "en-GB-RyanNeural",
+    "Neerja (India — Expressive)": "en-IN-NeerjaExpressiveNeural",
+    "Prabhat (India — Clear)": "en-IN-PrabhatNeural",
 }
 
 LANGUAGES = [
@@ -958,17 +970,38 @@ async def _edge_tts_synthesize(text, voice, rate_str):
     return buf.getvalue()
 
 
-def generate_natural_audio(text, lang_code, gtts_lang, voice_gender="Female", speed_pct=0):
+def _run_async(coro):
+    try:
+        asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+    except RuntimeError:
+        return asyncio.run(coro)
+
+
+def generate_natural_audio(
+    text, lang_code, gtts_lang, voice_gender="Female", speed_pct=0, override_voice=None
+):
     voice_pair = EDGE_VOICE_MAP.get(lang_code)
-    if HAS_EDGE_TTS and voice_pair and text.strip():
-        voice = voice_pair[0] if voice_gender == "Female" else voice_pair[1]
+    chosen_voice = override_voice or (
+        (voice_pair[0] if voice_gender == "Female" else voice_pair[1]) if voice_pair else None
+    )
+    if HAS_EDGE_TTS and chosen_voice and text.strip():
         rate_str = f"{speed_pct:+d}%"
         try:
-            audio_bytes = asyncio.run(_edge_tts_synthesize(text, voice, rate_str))
+            audio_bytes = _run_async(_edge_tts_synthesize(text, chosen_voice, rate_str))
             if audio_bytes:
-                return audio_bytes, f"Neural Voice ({voice})"
+                return audio_bytes, f"Microsoft Neural Voice ({chosen_voice})"
         except Exception:
-            pass
+            if lang_code == "en" and chosen_voice != "en-US-AriaNeural":
+                try:
+                    audio_bytes = _run_async(
+                        _edge_tts_synthesize(text, "en-US-AriaNeural", rate_str)
+                    )
+                    if audio_bytes:
+                        return audio_bytes, "Microsoft Neural Voice (en-US-AriaNeural)"
+                except Exception:
+                    pass
 
     if gtts_lang and text.strip():
         audio_buffer = io.BytesIO()
@@ -1216,11 +1249,23 @@ with st.sidebar:
         options=["Short", "Medium", "Detailed"],
         value="Medium",
     )
-    voice_gender = st.radio(
-        "🎙️ Narrator Voice (Neural):",
-        options=["Female", "Male"],
-        horizontal=True,
-    )
+    selected_english_voice = None
+    if not HAS_EDGE_TTS:
+        st.warning("Add `edge-tts` to requirements.txt to enable Microsoft Clipchamp-style neural voices.")
+    if target_lang[1] == "en":
+        voice_preset = st.selectbox(
+            "🎙️ Narrator Voice (Microsoft Neural):",
+            options=list(CLIPCHAMP_ENGLISH_VOICES.keys()),
+            index=0,
+        )
+        selected_english_voice = CLIPCHAMP_ENGLISH_VOICES[voice_preset]
+        voice_gender = "Female"
+    else:
+        voice_gender = st.radio(
+            "🎙️ Narrator Voice (Microsoft Neural):",
+            options=["Female", "Male"],
+            horizontal=True,
+        )
     speech_speed = st.slider(
         "⏩ Speech Speed (%):",
         min_value=-30,
@@ -1345,7 +1390,12 @@ if process_btn:
 
             st.write("3️⃣ Generating neural audio lesson, flashcards & practice quiz...")
             audio_data, audio_engine = generate_natural_audio(
-                tts_text, lang_code, tts_lang, voice_gender, speech_speed
+                tts_text,
+                lang_code,
+                tts_lang,
+                voice_gender,
+                speech_speed,
+                override_voice=selected_english_voice if lang_code == "en" else None,
             )
 
             flashcards, mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
