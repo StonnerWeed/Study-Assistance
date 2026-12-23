@@ -1,3 +1,4 @@
+import asyncio
 import html
 import io
 import json
@@ -46,6 +47,89 @@ try:
     HAS_GENAI = True
 except ImportError:
     HAS_GENAI = False
+
+try:
+    import edge_tts
+
+    HAS_EDGE_TTS = True
+except ImportError:
+    HAS_EDGE_TTS = False
+
+EDGE_VOICE_MAP = {
+    "en": ("en-US-AriaNeural", "en-US-GuyNeural"),
+    "hi": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
+    "hinglish": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
+    "mr": ("mr-IN-AarohiNeural", "mr-IN-ManoharNeural"),
+    "ta": ("ta-IN-PallaviNeural", "ta-IN-ValluvarNeural"),
+    "te": ("te-IN-ShrutiNeural", "te-IN-MohanNeural"),
+    "bn": ("bn-IN-TanishaaNeural", "bn-IN-BashkarNeural"),
+    "gu": ("gu-IN-DhwaniNeural", "gu-IN-NiranjanNeural"),
+    "kn": ("kn-IN-SapnaNeural", "kn-IN-GaganNeural"),
+    "ml": ("ml-IN-SobhanaNeural", "ml-IN-MidhunNeural"),
+    "ur": ("ur-PK-UzmaNeural", "ur-PK-AsadNeural"),
+    "ne": ("ne-NP-HemkalaNeural", "ne-NP-SagarNeural"),
+    "si": ("si-LK-ThiliniNeural", "si-LK-SameeraNeural"),
+    "es": ("es-ES-ElviraNeural", "es-ES-AlvaroNeural"),
+    "de": ("de-DE-KatjaNeural", "de-DE-ConradNeural"),
+    "fr": ("fr-FR-DeniseNeural", "fr-FR-HenriNeural"),
+    "it": ("it-IT-ElsaNeural", "it-IT-DiegoNeural"),
+    "pt": ("pt-BR-FranciscaNeural", "pt-BR-AntonioNeural"),
+    "ru": ("ru-RU-SvetlanaNeural", "ru-RU-DmitryNeural"),
+    "ja": ("ja-JP-NanamiNeural", "ja-JP-KeitaNeural"),
+    "ko": ("ko-KR-SunHiNeural", "ko-KR-InJoonNeural"),
+    "zh-CN": ("zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural"),
+    "zh-TW": ("zh-TW-HsiaoChenNeural", "zh-TW-YunJheNeural"),
+    "ar": ("ar-SA-ZariyahNeural", "ar-SA-HamedNeural"),
+    "nl": ("nl-NL-ColetteNeural", "nl-NL-MaartenNeural"),
+    "tr": ("tr-TR-EmelNeural", "tr-TR-AhmetNeural"),
+    "pl": ("pl-PL-ZofiaNeural", "pl-PL-MarekNeural"),
+    "sv": ("sv-SE-SofieNeural", "sv-SE-MattiasNeural"),
+    "no": ("nb-NO-PernilleNeural", "nb-NO-FinnNeural"),
+    "da": ("da-DK-ChristelNeural", "da-DK-JeppeNeural"),
+    "fi": ("fi-FI-NooraNeural", "fi-FI-HarriNeural"),
+    "el": ("el-GR-AthinaNeural", "el-GR-NestorasNeural"),
+    "cs": ("cs-CZ-VlastaNeural", "cs-CZ-AntoninNeural"),
+    "hu": ("hu-HU-NoemiNeural", "hu-HU-TamasNeural"),
+    "ro": ("ro-RO-AlinaNeural", "ro-RO-EmilNeural"),
+    "uk": ("uk-UA-PolinaNeural", "uk-UA-OstapNeural"),
+    "vi": ("vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"),
+    "th": ("th-TH-PremwadeeNeural", "th-TH-NiwatNeural"),
+    "id": ("id-ID-GadisNeural", "id-ID-ArdiNeural"),
+    "ms": ("ms-MY-YasminNeural", "ms-MY-OsmanNeural"),
+    "tl": ("fil-PH-BlessicaNeural", "fil-PH-AngeloNeural"),
+    "sw": ("sw-KE-ZuriNeural", "sw-KE-RafikiNeural"),
+    "iw": ("he-IL-HilaNeural", "he-IL-AvriNeural"),
+    "fa": ("fa-IR-DilaraNeural", "fa-IR-FaridNeural"),
+    "bg": ("bg-BG-KalinaNeural", "bg-BG-BorislavNeural"),
+    "hr": ("hr-HR-GabrijelaNeural", "hr-HR-SreckoNeural"),
+    "sk": ("sk-SK-ViktoriaNeural", "sk-SK-LukasNeural"),
+    "sl": ("sl-SI-PetraNeural", "sl-SI-RokNeural"),
+    "sr": ("sr-RS-SophieNeural", "sr-RS-NicholasNeural"),
+    "et": ("et-EE-AnuNeural", "et-EE-KertNeural"),
+    "lv": ("lv-LV-EveritaNeural", "lv-LV-NilsNeural"),
+    "lt": ("lt-LT-OnaNeural", "lt-LT-LeonasNeural"),
+    "is": ("is-IS-GudrunNeural", "is-IS-GunnarNeural"),
+    "ca": ("ca-ES-JoanaNeural", "ca-ES-EnricNeural"),
+    "gl": ("gl-ES-SabelaNeural", "gl-ES-RoiNeural"),
+    "ga": ("ga-IE-OrlaNeural", "ga-IE-ColmNeural"),
+    "cy": ("cy-GB-NiaNeural", "cy-GB-AledNeural"),
+    "af": ("af-ZA-AdriNeural", "af-ZA-WillemNeural"),
+    "sq": ("sq-AL-AnilaNeural", "sq-AL-IlirNeural"),
+    "am": ("am-ET-MekdesNeural", "am-ET-AmehaNeural"),
+    "az": ("az-AZ-BanuNeural", "az-AZ-BabekNeural"),
+    "bs": ("bs-BA-VesnaNeural", "bs-BA-GoranNeural"),
+    "ka": ("ka-GE-EkaNeural", "ka-GE-GiorgiNeural"),
+    "kk": ("kk-KZ-AigulNeural", "kk-KZ-DauletNeural"),
+    "km": ("km-KH-SreymomNeural", "km-KH-PisethNeural"),
+    "lo": ("lo-LA-KeomanyNeural", "lo-LA-ChanthavongNeural"),
+    "mk": ("mk-MK-MarijaNeural", "mk-MK-AleksandarNeural"),
+    "mn": ("mn-MN-YesuiNeural", "mn-MN-BataaNeural"),
+    "my": ("my-MM-NilarNeural", "my-MM-ThihaNeural"),
+    "ps": ("ps-AF-LatifaNeural", "ps-AF-GulNawazNeural"),
+    "so": ("so-SO-UbaxNeural", "so-SO-MuuseNeural"),
+    "uz": ("uz-UZ-MadinaNeural", "uz-UZ-SardorNeural"),
+    "zu": ("zu-ZA-ThandoNeural", "zu-ZA-ThembaNeural"),
+}
 
 LANGUAGES = [
     ("Simplified English", "en", "en", "en-GB"),
@@ -814,6 +898,40 @@ def generate_flashcards_and_mcqs(english_summary, source_text):
 
     return flashcards, mcqs
 
+async def _edge_tts_synthesize(text, voice, rate_str):
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate_str)
+    buf = io.BytesIO()
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            buf.write(chunk["data"])
+    return buf.getvalue()
+
+
+def generate_natural_audio(text, lang_code, gtts_lang, voice_gender="Female", speed_pct=0):
+    voice_pair = EDGE_VOICE_MAP.get(lang_code)
+    if HAS_EDGE_TTS and voice_pair and text.strip():
+        voice = voice_pair[0] if voice_gender == "Female" else voice_pair[1]
+        rate_str = f"{speed_pct:+d}%"
+        try:
+            audio_bytes = asyncio.run(_edge_tts_synthesize(text, voice, rate_str))
+            if audio_bytes:
+                return audio_bytes, f"Neural Voice ({voice})"
+        except Exception:
+            pass
+
+    if gtts_lang and text.strip():
+        audio_buffer = io.BytesIO()
+        try:
+            tts = gTTS(text=text, lang=gtts_lang, slow=(speed_pct <= -15))
+            tts.write_to_fp(audio_buffer)
+            audio_buffer.seek(0)
+            return audio_buffer.getvalue(), "Standard Voice (gTTS fallback)"
+        except Exception:
+            pass
+
+    return None, None
+
+
 def build_printable_html_sheet(res):
     takeaways_li = "".join(
         f"<li>{html.escape(pt)}</li>" for pt in extract_key_takeaways(res["final_summary"])
@@ -949,7 +1067,19 @@ with st.sidebar:
         options=["Short", "Medium", "Detailed"],
         value="Medium",
     )
-    slow_audio = st.checkbox("🐢 Slow Audio Speed", value=False)
+    voice_gender = st.radio(
+        "🎙️ Narrator Voice (Neural):",
+        options=["Female", "Male"],
+        horizontal=True,
+    )
+    speech_speed = st.slider(
+        "⏩ Speech Speed (%):",
+        min_value=-30,
+        max_value=30,
+        value=0,
+        step=5,
+        help="Negative values speak slower; positive values speak faster.",
+    )
 
     st.markdown("---")
     if theme_choice == "🎄 Christmas":
@@ -1064,17 +1194,10 @@ if process_btn:
                 tts_lang = "en"
                 tts_text = eng_summary
 
-            st.write("3️⃣ Generating audio lesson, flashcards & practice quiz...")
-            audio_data = None
-            if tts_lang:
-                audio_buffer = io.BytesIO()
-                try:
-                    tts = gTTS(text=tts_text, lang=tts_lang, slow=slow_audio)
-                    tts.write_to_fp(audio_buffer)
-                    audio_buffer.seek(0)
-                    audio_data = audio_buffer.getvalue()
-                except Exception:
-                    audio_data = None
+            st.write("3️⃣ Generating neural audio lesson, flashcards & practice quiz...")
+            audio_data, audio_engine = generate_natural_audio(
+                tts_text, lang_code, tts_lang, voice_gender, speech_speed
+            )
 
             flashcards, mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
 
@@ -1083,6 +1206,7 @@ if process_btn:
                 "final_summary": final_summary,
                 "eng_summary": eng_summary,
                 "audio_data": audio_data,
+                "audio_engine": audio_engine,
                 "flashcards": flashcards,
                 "mcqs": mcqs,
             }
@@ -1119,6 +1243,8 @@ with col_output:
             if res["audio_data"]:
                 st.markdown("### 🎧 Audio Lesson")
                 st.audio(res["audio_data"], format="audio/mp3")
+                if res.get("audio_engine"):
+                    st.caption(f"🎙️ Powered by {res['audio_engine']}")
             else:
                 st.info(
                     f"🔇 Audio narration is not available for **{res['lang_label']}**, "
