@@ -978,51 +978,61 @@ def build_pdf_study_sheet(res):
         return None
 
     def latin_safe(text):
-        return text.encode("latin-1", "ignore").decode("latin-1").strip()
+        cleaned = str(text or "").encode("latin-1", "ignore").decode("latin-1")
+        return re.sub(r"\s+", " ", cleaned).strip()
 
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, "Native Study Assistant - Study Sheet", ln=True)
-    pdf.set_font("Helvetica", "I", 10)
-    pdf.cell(0, 7, f"Language: {latin_safe(res['lang_label']) or 'Selected Language'}", ln=True)
-    pdf.ln(4)
+    try:
+        pdf = FPDF()
+        pdf.set_margins(15, 15, 15)
+        pdf.set_auto_page_break(auto=True, margin=15)
+        pdf.add_page()
+        page_w = pdf.epw
 
-    translated_safe = latin_safe(res["final_summary"])
-    if len(translated_safe) >= max(15, len(res["final_summary"]) // 3):
-        pdf.set_font("Helvetica", "B", 13)
-        pdf.cell(0, 8, "Translated Summary", ln=True)
-        pdf.set_font("Helvetica", "", 11)
-        pdf.multi_cell(0, 6, translated_safe)
-        pdf.ln(4)
-    else:
+        def write_line(text, h=6):
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(page_w, h, text)
+
+        pdf.set_font("Helvetica", "B", 16)
+        write_line("Native Study Assistant - Study Sheet", h=9)
         pdf.set_font("Helvetica", "I", 10)
-        pdf.multi_cell(
-            0,
-            6,
-            "Note: Non-Latin script summary is included in the Printable HTML Study Sheet and .txt download for full font fidelity.",
-        )
-        pdf.ln(3)
+        write_line(f"Language: {latin_safe(res['lang_label']) or 'Selected Language'}", h=6)
+        pdf.ln(4)
 
-    pdf.set_font("Helvetica", "B", 13)
-    pdf.cell(0, 8, "English Summary", ln=True)
-    pdf.set_font("Helvetica", "", 11)
-    pdf.multi_cell(0, 6, latin_safe(res["eng_summary"]))
-    pdf.ln(4)
+        translated_safe = latin_safe(res["final_summary"])
+        if len(translated_safe) >= max(15, len(res["final_summary"]) // 3):
+            pdf.set_font("Helvetica", "B", 13)
+            write_line("Translated Summary", h=8)
+            pdf.set_font("Helvetica", "", 11)
+            write_line(translated_safe, h=6)
+            pdf.ln(4)
+        else:
+            pdf.set_font("Helvetica", "I", 10)
+            write_line(
+                "Note: Non-Latin script summary is included in the Printable HTML Study Sheet and .txt download for full font fidelity.",
+                h=6,
+            )
+            pdf.ln(3)
 
-    if res["mcqs"]:
         pdf.set_font("Helvetica", "B", 13)
-        pdf.cell(0, 8, "Practice Quiz", ln=True)
+        write_line("English Summary", h=8)
         pdf.set_font("Helvetica", "", 11)
-        for i, q in enumerate(res["mcqs"], 1):
-            pdf.multi_cell(0, 6, f"Q{i}. {latin_safe(q['question'])}")
-            pdf.multi_cell(0, 6, f"   Options: {latin_safe(', '.join(q['options']))}")
-            pdf.multi_cell(0, 6, f"   Answer: {latin_safe(q['answer'])}")
-            pdf.ln(2)
+        write_line(latin_safe(res["eng_summary"]), h=6)
+        pdf.ln(4)
 
-    raw_pdf = pdf.output(dest="S")
-    return bytes(raw_pdf) if isinstance(raw_pdf, (bytes, bytearray)) else raw_pdf.encode("latin-1")
+        if res["mcqs"]:
+            pdf.set_font("Helvetica", "B", 13)
+            write_line("Practice Quiz", h=8)
+            pdf.set_font("Helvetica", "", 11)
+            for i, q in enumerate(res["mcqs"], 1):
+                write_line(f"Q{i}. {latin_safe(q['question'])}", h=6)
+                write_line(f"Options: {latin_safe(', '.join(q['options']))}", h=6)
+                write_line(f"Answer: {latin_safe(q['answer'])}", h=6)
+                pdf.ln(2)
+
+        raw_pdf = pdf.output()
+        return bytes(raw_pdf) if isinstance(raw_pdf, (bytes, bytearray)) else raw_pdf.encode("latin-1")
+    except Exception:
+        return None
 
 with st.sidebar:
     st.header("⚙️ Study Settings")
