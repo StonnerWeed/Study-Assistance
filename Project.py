@@ -11,7 +11,6 @@ from deep_translator import GoogleTranslator, MyMemoryTranslator
 from gtts import gTTS
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
-# Optional libraries (gracefully handled if not yet installed)
 try:
     from indic_transliteration import sanscript
     from indic_transliteration.sanscript import transliterate
@@ -41,8 +40,6 @@ try:
 except ImportError:
     HAS_FPDF = False
 
-# Comprehensive catalog of Indian and international languages
-# Format: (Display Label, Google Translate Code, gTTS Code or None, MyMemory Code)
 LANGUAGES = [
     ("Simplified English", "en", "en", "en-GB"),
     ("Spanish (Español)", "es", "es", "es-ES"),
@@ -177,7 +174,6 @@ st.set_page_config(
     layout="wide",
 )
 
-# Initialize session state
 defaults = {
     "input_text": "",
     "results": None,
@@ -191,9 +187,7 @@ for key, val in defaults.items():
     if key not in st.session_state:
         st.session_state[key] = val
 
-
 def inject_theme(theme_name: str, enable_animations: bool = True):
-    """Apply high-contrast Christmas, Classic Light, or Midnight Dark styling."""
     snowflakes_html = ""
     if theme_name == "🎄 Christmas" and enable_animations:
         flakes = [
@@ -229,18 +223,17 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             background-attachment: fixed;
             color: #1e293b !important;
         }
-        .stApp [data-testid="stAppViewContainer"] h1,
-        .stApp [data-testid="stAppViewContainer"] h2,
-        .stApp [data-testid="stAppViewContainer"] h3,
-        .stApp [data-testid="stAppViewContainer"] p,
-        .stApp [data-testid="stAppViewContainer"] label,
-        .stApp [data-testid="stAppViewContainer"] li,
-        .stApp [data-testid="stAppViewContainer"] small,
-        .stApp [data-testid="stCaptionContainer"],
-        .stApp button[data-baseweb="tab"] {
+        .stApp [data-testid="stMain"] h1,
+        .stApp [data-testid="stMain"] h2,
+        .stApp [data-testid="stMain"] h3,
+        .stApp [data-testid="stMain"] p,
+        .stApp [data-testid="stMain"] label,
+        .stApp [data-testid="stMain"] li,
+        .stApp [data-testid="stMain"] small,
+        .stApp [data-testid="stMain"] [data-testid="stCaptionContainer"],
+        .stApp [data-testid="stMain"] button[data-baseweb="tab"] {
             color: #1e293b !important;
         }
-        /* Main area widgets */
         .stApp textarea,
         .stApp input[type="text"],
         .stApp div[data-baseweb="select"] > div {
@@ -285,18 +278,20 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
         div.stDownloadButton > button * {
             color: #1e293b !important;
         }
-        /* Festive Sidebar */
         section[data-testid="stSidebar"] {
             background: linear-gradient(180deg, #14532d 0%, #166534 55%, #1e3a2f 100%) !important;
             border-right: 3px solid #d97706;
         }
-        section[data-testid="stSidebar"] h1,
-        section[data-testid="stSidebar"] h2,
-        section[data-testid="stSidebar"] h3,
-        section[data-testid="stSidebar"] p,
-        section[data-testid="stSidebar"] label,
-        section[data-testid="stSidebar"] small,
-        section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+        .stApp section[data-testid="stSidebar"] h1,
+        .stApp section[data-testid="stSidebar"] h2,
+        .stApp section[data-testid="stSidebar"] h3,
+        .stApp section[data-testid="stSidebar"] p,
+        .stApp section[data-testid="stSidebar"] label,
+        .stApp section[data-testid="stSidebar"] label *,
+        .stApp section[data-testid="stSidebar"] small,
+        .stApp section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] *,
+        .stApp section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+        .stApp section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] * {
             color: #f8fafc !important;
         }
         section[data-testid="stSidebar"] input,
@@ -370,7 +365,6 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
         section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
             color: #f1f5f9 !important;
         }
-        /* Dark inputs, selects, textareas */
         .stApp textarea,
         .stApp input,
         .stApp div[data-baseweb="select"] > div {
@@ -390,7 +384,6 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             color: #94a3b8 !important;
             opacity: 1 !important;
         }
-        /* Dark file uploader, alerts, and secondary buttons */
         section[data-testid="stFileUploaderDropzone"] {
             background-color: #1e293b !important;
             border: 1px dashed #64748b !important;
@@ -458,7 +451,7 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
         }
         div.stButton > button[kind="primary"] * { color: #ffffff !important; }
         """
-    else:  # Classic Light
+    else:
         css = """
         header[data-testid="stHeader"] {
             background: transparent !important;
@@ -485,7 +478,6 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
         section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
             color: #1e293b !important;
         }
-        /* Light inputs, selects, textareas */
         .stApp textarea,
         .stApp input,
         .stApp div[data-baseweb="select"] > div {
@@ -651,16 +643,13 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
 
     st.markdown(f"<style>{shared_css}\n{css}</style>{snowflakes_html}", unsafe_allow_html=True)
 
-
 @st.cache_resource(show_spinner="Loading AI summarization model...")
 def load_model(model_name: str):
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
     return tokenizer, model
 
-
 def extract_text_from_upload(uploaded_file):
-    """Extract plain text from an uploaded PDF, DOCX, or TXT file."""
     filename = uploaded_file.name.lower()
     if filename.endswith(".txt"):
         return uploaded_file.read().decode("utf-8", errors="ignore"), None
@@ -678,13 +667,11 @@ def extract_text_from_upload(uploaded_file):
         return text.strip(), None
     return None, "Unsupported file format. Please upload a PDF, DOCX, or TXT file."
 
-
 @st.cache_data(show_spinner=False)
 def robust_translate(text, target_lang):
     if target_lang == "en" or not text.strip():
         return text
 
-    # 1. Direct Google GTX API
     try:
         encoded = urllib.parse.quote(text)
         url = (
@@ -700,19 +687,16 @@ def robust_translate(text, target_lang):
     except Exception:
         pass
 
-    # 2. deep_translator Google
     try:
         return GoogleTranslator(source="auto", target=target_lang).translate(text)
     except Exception:
         pass
 
-    # 3. MyMemory Fallback
     try:
         mm_target = MYMEMORY_MAP.get(target_lang, target_lang)
         return MyMemoryTranslator(source="en-GB", target=mm_target).translate(text)
     except Exception:
         return text
-
 
 def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
@@ -743,7 +727,6 @@ def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medi
         summaries.append(part + ".")
     return " ".join(summaries)
 
-
 def convert_to_hinglish(english_text):
     hindi_text = robust_translate(english_text, "hi")
     if HAS_INDIC:
@@ -762,11 +745,9 @@ def convert_to_hinglish(english_text):
         return raw_roman.capitalize(), hindi_text
     return hindi_text, hindi_text
 
-
 def extract_key_takeaways(text):
     parts = re.split(r"[.।。۔!?]+", text)
     return [p.strip() for p in parts if len(p.strip()) > 5]
-
 
 STOPWORDS = {
     "through", "between", "because", "without", "another", "against", "however",
@@ -775,9 +756,7 @@ STOPWORDS = {
     "following", "whereas", "although", "together", "sometimes", "throughout",
 }
 
-
 def generate_flashcards_and_mcqs(english_summary, source_text):
-    """Build interactive flashcards and multiple-choice questions from the summary."""
     sentences = [s.strip() for s in re.split(r"[.!?]+", english_summary) if len(s.strip()) > 25]
     pool_words = list(
         {
@@ -836,9 +815,7 @@ def generate_flashcards_and_mcqs(english_summary, source_text):
 
     return flashcards, mcqs
 
-
 def build_printable_html_sheet(res):
-    """Create a self-contained printable HTML study sheet supporting all international scripts."""
     takeaways_li = "".join(
         f"<li>{html.escape(pt)}</li>" for pt in extract_key_takeaways(res["final_summary"])
     )
@@ -879,9 +856,7 @@ def build_printable_html_sheet(res):
 </body>
 </html>"""
 
-
 def build_pdf_study_sheet(res):
-    """Generate a PDF study sheet using fpdf2 when installed."""
     if not HAS_FPDF:
         return None
 
@@ -932,8 +907,6 @@ def build_pdf_study_sheet(res):
     raw_pdf = pdf.output(dest="S")
     return bytes(raw_pdf) if isinstance(raw_pdf, (bytes, bytearray)) else raw_pdf.encode("latin-1")
 
-
-# Sidebar controls
 with st.sidebar:
     st.header("⚙️ Study Settings")
 
@@ -948,32 +921,13 @@ with st.sidebar:
         enable_festive_fx = st.checkbox("❄️ Falling Snow & Holiday Flowers", value=True)
 
     st.markdown("---")
-    lang_search = st.text_input(
-        "🔍 Search Languages:",
-        placeholder="e.g., Spanish, German, Japanese, Hindi...",
-    ).strip()
-
-    if lang_search:
-        query = lang_search.lower()
-        filtered_languages = [
-            lang
-            for lang in LANGUAGES
-            if query in lang[0].lower() or query in lang[1].lower()
-        ]
-    else:
-        filtered_languages = LANGUAGES
-
-    st.caption(f"🌐 Showing {len(filtered_languages)} of {len(LANGUAGES)} languages")
-
-    if filtered_languages:
-        target_lang = st.selectbox(
-            "🗣️ Output Language:",
-            options=filtered_languages,
-            format_func=lambda x: x[0],
-        )
-    else:
-        st.warning(f"No languages found matching '{lang_search}'. Defaulting to English.")
-        target_lang = LANGUAGES[0]
+    target_lang = st.selectbox(
+        "🗣️ Output Language (click & type to search):",
+        options=LANGUAGES,
+        format_func=lambda x: x[0],
+        placeholder="Type to search 80+ languages...",
+    )
+    st.caption(f"🌐 {len(LANGUAGES)} languages available — click the box above and type to search.")
 
     st.markdown("---")
     model_choice_label = st.selectbox(
@@ -997,13 +951,10 @@ with st.sidebar:
     else:
         st.caption("📚 Study smarter in 80+ languages.")
 
-# Apply selected theme
 inject_theme(theme_choice, enable_animations=enable_festive_fx)
 
-# Load selected model
 tokenizer, model = load_model(selected_model_name)
 
-# Hero Banner (kept flush-left so Markdown never treats indented HTML as a code block)
 garland_html = (
     '<div class="xmas-garland">🎄 🌺 ❄️ 🎁 ⭐ 🔔 🌸 ❄️ 🎄</div>'
     if theme_choice == "🎄 Christmas"
