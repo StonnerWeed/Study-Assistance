@@ -267,7 +267,16 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
             f'animation-delay:{delay}s; font-size:{size}rem;">{symbol}</div>'
             for symbol, left, dur, delay, size in flakes
         )
-        snowflakes_html = f'<div class="xmas-snow-layer" aria-hidden="true">{flake_divs}</div>'
+        santa_html = (
+            '<div class="santa-sleigh" aria-hidden="true">'
+            '<span class="santa-bubble">Ho Ho Ho! 🎄</span>'
+            '<span class="santa-crew">🦌🦌🦌 🛷🎅 🎁✨🎁</span>'
+            '</div>'
+        )
+        snowflakes_html = (
+            f'<div class="xmas-snow-layer" aria-hidden="true">{flake_divs}</div>'
+            f'{santa_html}'
+        )
 
     if theme_name == "🎄 Christmas":
         css = """
@@ -694,6 +703,45 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
         @keyframes xmas-sway {
             0%, 100% { transform: translateX(0px) rotate(0deg); }
             50% { transform: translateX(26px) rotate(18deg); }
+        }
+        .santa-sleigh {
+            position: fixed;
+            top: 13vh;
+            left: 0;
+            z-index: 10000;
+            pointer-events: none;
+            user-select: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            white-space: nowrap;
+            transform: translateX(115vw);
+            opacity: 0;
+            animation: santa-flyby 240s linear 3s infinite;
+            filter: drop-shadow(0 6px 12px rgba(153, 27, 27, 0.35));
+        }
+        .santa-bubble {
+            background: rgba(153, 27, 27, 0.92);
+            color: #fef3c7;
+            border: 1px solid #fbbf24;
+            border-radius: 999px;
+            padding: 3px 12px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+        }
+        .santa-crew {
+            font-size: 2.3rem;
+            letter-spacing: 3px;
+        }
+        @keyframes santa-flyby {
+            0% { transform: translate(115vw, 0px); opacity: 0; }
+            0.3% { transform: translate(108vw, -6px); opacity: 1; }
+            2.5% { transform: translate(40vw, -26px); opacity: 1; }
+            5.0% { transform: translate(-45vw, 10px); opacity: 1; }
+            5.5% { transform: translate(-55vw, 14px); opacity: 0; }
+            100% { transform: translate(-55vw, 14px); opacity: 0; }
         }
     """
 
