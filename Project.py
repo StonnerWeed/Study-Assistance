@@ -12,9 +12,19 @@ from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
-from deep_translator import GoogleTranslator, MyMemoryTranslator
-from gtts import gTTS
-from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+try:
+    from deep_translator import GoogleTranslator, MyMemoryTranslator
+
+    HAS_DEEP_TRANSLATOR = True
+except ImportError:
+    HAS_DEEP_TRANSLATOR = False
+
+try:
+    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+
+    HAS_TRANSFORMERS = True
+except ImportError:
+    HAS_TRANSFORMERS = False
 
 try:
     from indic_transliteration import sanscript
@@ -764,6 +774,8 @@ def inject_theme(theme_name: str, enable_animations: bool = True):
 
 @st.cache_resource(show_spinner="Loading AI summarization model...")
 def load_model(model_name: str):
+    if not HAS_TRANSFORMERS:
+        return None, None
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
     return tokenizer, model
@@ -806,23 +818,25 @@ def robust_translate(text, target_lang):
     except Exception:
         pass
 
-    try:
-        return GoogleTranslator(source="auto", target=target_lang).translate(text)
-    except Exception:
-        pass
+    if HAS_DEEP_TRANSLATOR:
+        try:
+            return GoogleTranslator(source="auto", target=target_lang).translate(text)
+        except Exception:
+            pass
 
-    try:
-        mm_target = MYMEMORY_MAP.get(target_lang, target_lang)
-        return MyMemoryTranslator(source="en-GB", target=mm_target).translate(text)
-    except Exception:
-        return text
+        try:
+            mm_target = MYMEMORY_MAP.get(target_lang, target_lang)
+            return MyMemoryTranslator(source="en-GB", target=mm_target).translate(text)
+        except Exception:
+            pass
+
+    return text
 
 def get_gemini_api_key():
     try:
         return st.secrets.get("GEMINI_API_KEY", "").strip()
     except Exception:
         return ""
-
 
 def summarize_with_gemini(text, api_key, summary_length="Medium"):
     length_guide = {
@@ -842,7 +856,6 @@ def summarize_with_gemini(text, api_key, summary_length="Medium"):
         contents=prompt,
     )
     return (response.text or "").strip()
-
 
 def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
@@ -969,7 +982,6 @@ async def _edge_tts_synthesize(text, voice, rate_str):
             buf.write(chunk["data"])
     return buf.getvalue()
 
-
 def _run_async(coro):
     try:
         asyncio.get_running_loop()
@@ -978,9 +990,8 @@ def _run_async(coro):
     except RuntimeError:
         return asyncio.run(coro)
 
-
 def generate_natural_audio(
-    text, lang_code, gtts_lang, voice_gender="Female", speed_pct=0, override_voice=None
+    text, lang_code, voice_gender="Female", speed_pct=0, override_voice=None
 ):
     voice_pair = EDGE_VOICE_MAP.get(lang_code)
     chosen_voice = override_voice or (
@@ -1003,18 +1014,7 @@ def generate_natural_audio(
                 except Exception:
                     pass
 
-    if gtts_lang and text.strip():
-        audio_buffer = io.BytesIO()
-        try:
-            tts = gTTS(text=text, lang=gtts_lang, slow=(speed_pct <= -15))
-            tts.write_to_fp(audio_buffer)
-            audio_buffer.seek(0)
-            return audio_buffer.getvalue(), "Standard Voice (gTTS fallback)"
-        except Exception:
-            pass
-
     return None, None
-
 
 async def _edge_santa_voice():
     communicate = edge_tts.Communicate(
@@ -1028,7 +1028,6 @@ async def _edge_santa_voice():
         if chunk["type"] == "audio":
             buf.write(chunk["data"])
     return buf.getvalue()
-
 
 def get_santa_audio_bytes():
     candidates = [
@@ -1046,20 +1045,12 @@ def get_santa_audio_bytes():
                 pass
     if HAS_EDGE_TTS:
         try:
-            data = asyncio.run(_edge_santa_voice())
+            data = _run_async(_edge_santa_voice())
             if data:
                 return data
         except Exception:
             pass
-    try:
-        buf = io.BytesIO()
-        tts = gTTS(text="Ho ho ho! Merry Christmas!", lang="en", slow=False)
-        tts.write_to_fp(buf)
-        buf.seek(0)
-        return buf.getvalue()
-    except Exception:
-        return None
-
+    return None
 
 def render_santa_sound_button(repeat_every_ms=240000):
     audio_bytes = get_santa_audio_bytes()
@@ -1098,8 +1089,13 @@ def render_santa_sound_button(repeat_every_ms=240000):
     )
     components.html(player_html, height=48)
 
-
 def build_printable_html_sheet(res):
+    is_same_as_eng = res["final_summary"].strip() == res["eng_summary"].strip()
+    eng_ref_html = (
+        ""
+        if is_same_as_eng
+        else f"<h2>🇬🇧 English Reference Summary</h2><div class='box'>{html.escape(res['eng_summary'])}</div>"
+    )
     takeaways_li = "".join(
         f"<li>{html.escape(pt)}</li>" for pt in extract_key_takeaways(res["final_summary"])
     )
@@ -1129,12 +1125,11 @@ def build_printable_html_sheet(res):
   <button class="print-btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
   <h1>🎓 Native Study Assistant — Study Sheet</h1>
   <p><strong>Language:</strong> {html.escape(res['lang_label'])}</p>
-  <h2>🗣️ Translated Summary</h2>
+  <h2>🗣️ Summary</h2>
   <div class="box">{html.escape(res['final_summary'])}</div>
   <h2>📌 Key Takeaways</h2>
   <ul>{takeaways_li}</ul>
-  <h2>🇬🇧 English Reference Summary</h2>
-  <div class="box">{html.escape(res['eng_summary'])}</div>
+  {eng_ref_html}
   <h2>📝 Practice Quiz & Answer Key</h2>
   {quiz_html or '<p>No quiz questions generated for this passage.</p>'}
 </body>
@@ -1180,11 +1175,12 @@ def build_pdf_study_sheet(res):
             )
             pdf.ln(3)
 
-        pdf.set_font("Helvetica", "B", 13)
-        write_line("English Summary", h=8)
-        pdf.set_font("Helvetica", "", 11)
-        write_line(latin_safe(res["eng_summary"]), h=6)
-        pdf.ln(4)
+        if res["final_summary"].strip() != res["eng_summary"].strip():
+            pdf.set_font("Helvetica", "B", 13)
+            write_line("English Summary", h=8)
+            pdf.set_font("Helvetica", "", 11)
+            write_line(latin_safe(res["eng_summary"]), h=6)
+            pdf.ln(4)
 
         if res["mcqs"]:
             pdf.set_font("Helvetica", "B", 13)
@@ -1369,30 +1365,25 @@ if process_btn:
                     input_text, tokenizer, model, active_local_model, summary_length
                 )
 
-            lang_label, lang_code, gtts_code, _ = target_lang
+            lang_label, lang_code, _, _ = target_lang
             st.write(f"2️⃣ Translating into **{lang_label}**...")
             try:
                 if lang_code == "hinglish":
                     final_summary, tts_text = convert_to_hinglish(eng_summary)
-                    tts_lang = "hi"
                 elif lang_code != "en":
                     final_summary = robust_translate(eng_summary, lang_code)
-                    tts_lang = gtts_code
                     tts_text = final_summary
                 else:
                     final_summary = eng_summary
-                    tts_lang = "en"
                     tts_text = eng_summary
             except Exception:
                 final_summary = eng_summary
-                tts_lang = "en"
                 tts_text = eng_summary
 
             st.write("3️⃣ Generating neural audio lesson, flashcards & practice quiz...")
             audio_data, audio_engine = generate_natural_audio(
                 tts_text,
                 lang_code,
-                tts_lang,
                 voice_gender,
                 speech_speed,
                 override_voice=selected_english_voice if lang_code == "en" else None,
@@ -1489,8 +1480,10 @@ with col_output:
                         mime="application/pdf",
                         use_container_width=True,
                     )
-                else:
+                elif not HAS_FPDF:
                     st.caption("Tip: Add `fpdf2` to requirements.txt to enable direct `.pdf` export.")
+                else:
+                    st.caption("PDF export unavailable for this passage — use the Printable Study Sheet (.html).")
 
         with tab2:
             st.markdown(
