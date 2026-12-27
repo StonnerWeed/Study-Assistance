@@ -247,7 +247,7 @@ LANGUAGES = [
 MYMEMORY_MAP = {code: mm_code for _, code, _, mm_code in LANGUAGES}
 
 MODEL_OPTIONS = {
-    "✨ gemini-3.5-flash-lite (Cloud API — Best Quality)": gemini-3.5-flash-lite",
+    "✨ gemini-3.5-flash-lite (Cloud API — Best Quality)": "gemini-3.5-flash-lite",
     "⚡ Fast & Lightweight (t5-small)": "t5-small",
     "🧠 Higher Quality Local (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
 }
