@@ -1,6 +1,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import base64
+import difflib
 import html
 import io
 import json
@@ -57,6 +58,7 @@ except ImportError:
 
 try:
     from google import genai
+    from google.genai import types
 
     HAS_GENAI = True
 except ImportError:
@@ -146,14 +148,14 @@ EDGE_VOICE_MAP = {
 }
 
 CLIPCHAMP_ENGLISH_VOICES = {
+    "Neerja (India — Expressive)": "en-IN-NeerjaExpressiveNeural",
+    "Prabhat (India — Clear)": "en-IN-PrabhatNeural",
     "Ava (US — Warm & Expressive)": "en-US-AvaMultilingualNeural",
     "Andrew (US — Calm Studio)": "en-US-AndrewMultilingualNeural",
     "Emma (US — Friendly & Clear)": "en-US-EmmaMultilingualNeural",
     "Brian (US — Deep Narrator)": "en-US-BrianMultilingualNeural",
     "Sonia (UK — British Natural)": "en-GB-SoniaNeural",
     "Ryan (UK — British Warm)": "en-GB-RyanNeural",
-    "Neerja (India — Expressive)": "en-IN-NeerjaExpressiveNeural",
-    "Prabhat (India — Clear)": "en-IN-PrabhatNeural",
 }
 
 LANGUAGES = [
@@ -261,7 +263,8 @@ defaults = {
     "last_uploaded_file": None,
     "flashcard_idx": 0,
     "flashcard_flipped": False,
-    "quiz_submitted": False,
+    "uploaded_pdf_bytes": None,
+    "quiz_celebrated": False,
     "quiz_answers": {},
 }
 for key, val in defaults.items():
@@ -780,23 +783,66 @@ def load_model(model_name: str):
     model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
     return tokenizer, model
 
+def clean_extracted_text(text):
+    cleaned_lines = []
+    for raw_line in text.splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip()
+        if not line:
+            continue
+        if re.fullmatch(r"\d{1,4}", line):
+            continue
+        if re.search(r"\.indd\s+\d+", line, re.IGNORECASE):
+            continue
+        if re.match(r"^Reprint\s+\d{4}", line, re.IGNORECASE):
+            continue
+        if re.fullmatch(r"[\d\s\-–—/|]+", line):
+            continue
+        cleaned_lines.append(line)
+    joined = " ".join(cleaned_lines)
+    joined = re.sub(r"(\w+)-\s+(\w+)", r"\1\2", joined)
+    return re.sub(r"\s+", " ", joined).strip()
+
+
+def deduplicate_sentences(text):
+    raw_sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
+    kept = []
+    norm_kept = []
+    for sent in raw_sentences:
+        norm = re.sub(r"[^a-z0-9\s]", "", sent.lower()).strip()
+        if len(norm) < 8:
+            continue
+        is_dup = False
+        for prev in norm_kept:
+            if norm in prev or prev in norm:
+                is_dup = True
+                break
+            if difflib.SequenceMatcher(None, norm, prev).ratio() >= 0.78:
+                is_dup = True
+                break
+        if not is_dup:
+            kept.append(sent)
+            norm_kept.append(norm)
+    return " ".join(kept) if kept else text.strip()
+
+
 def extract_text_from_upload(uploaded_file):
     filename = uploaded_file.name.lower()
+    raw_bytes = uploaded_file.getvalue()
     if filename.endswith(".txt"):
-        return uploaded_file.read().decode("utf-8", errors="ignore"), None
+        return clean_extracted_text(raw_bytes.decode("utf-8", errors="ignore")), None, None
     if filename.endswith(".pdf"):
         if not HAS_PYPDF:
-            return None, "Please add `pypdf` to your requirements.txt to read PDF files."
-        reader = PdfReader(uploaded_file)
+            return None, None, "Please add `pypdf` to your requirements.txt to read PDF files."
+        reader = PdfReader(io.BytesIO(raw_bytes))
         pages = [page.extract_text() or "" for page in reader.pages]
-        return "\n".join(pages).strip(), None
+        return clean_extracted_text("\n".join(pages)), raw_bytes, None
     if filename.endswith(".docx"):
         if not HAS_DOCX:
-            return None, "Please add `python-docx` to your requirements.txt to read Word files."
-        document = docx.Document(uploaded_file)
+            return None, None, "Please add `python-docx` to your requirements.txt to read Word files."
+        document = docx.Document(io.BytesIO(raw_bytes))
         text = "\n".join(p.text for p in document.paragraphs if p.text.strip())
-        return text.strip(), None
-    return None, "Unsupported file format. Please upload a PDF, DOCX, or TXT file."
+        return clean_extracted_text(text), None, None
+    return None, None, "Unsupported file format. Please upload a PDF, DOCX, or TXT file."
 
 @st.cache_data(show_spinner=False)
 def robust_translate(text, target_lang):
@@ -838,24 +884,95 @@ def get_gemini_api_key():
     except Exception:
         return ""
 
-def summarize_with_gemini(text, api_key, summary_length="Medium"):
+def summarize_with_gemini(text, api_key, summary_length="Medium", pdf_bytes=None):
     length_guide = {
-        "Short": "2 to 3 concise sentences",
-        "Medium": "4 to 6 clear sentences",
-        "Detailed": "7 to 10 thorough sentences",
+        "Short": "3 to 4 concise sentences",
+        "Medium": "5 to 8 clear sentences",
+        "Detailed": "9 to 12 thorough sentences",
     }
-    target_len = length_guide.get(summary_length, "4 to 6 clear sentences")
-    prompt = (
-        f"Summarize the following study material in clear, simple English in {target_len}. "
-        "Use plain sentences without bullet points, headings, or markdown symbols.\n\n"
-        f"{text}"
-    )
+    target_len = length_guide.get(summary_length, "5 to 8 clear sentences")
     client = genai.Client(api_key=api_key)
+    if pdf_bytes:
+        prompt = (
+            f"Read this textbook chapter PDF—including all diagrams, experiments, and callout boxes—and "
+            f"summarize the key concepts in clear, simple English in {target_len}. "
+            "Ignore page headers, footers, reprint dates, and watermarks. "
+            "Do not repeat sentences, and write plain sentences without bullet points, headings, or markdown symbols."
+        )
+        contents = [
+            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+            prompt,
+        ]
+    else:
+        prompt = (
+            f"Summarize the following study material in clear, simple English in {target_len}. "
+            "Do not repeat sentences, and use plain sentences without bullet points, headings, or markdown symbols.\n\n"
+            f"{text}"
+        )
+        contents = prompt
     response = client.models.generate_content(
         model="gemini-2.5-flash",
-        contents=prompt,
+        contents=contents,
     )
-    return (response.text or "").strip()
+    return deduplicate_sentences((response.text or "").strip())
+
+
+def generate_study_kit_with_gemini(text, api_key, pdf_bytes=None):
+    prompt = (
+        "Create a study kit from this material as valid JSON with exactly two keys: "
+        "'flashcards' (list of 4 objects, each with 'front' and 'back') and "
+        "'mcqs' (list of 4 conceptual multiple-choice questions). "
+        "Each MCQ object MUST have: "
+        "'question' (clear conceptual question), "
+        "'options' (list of exactly 4 distinct answer strings), "
+        "'answer' (exact string matching one of the 4 options), "
+        "'explanation' (1 concise sentence explaining why the correct answer is right), and "
+        "'wrong_reasons' (object mapping EACH of the 3 incorrect option strings verbatim to a concise 1-sentence explanation of why that specific option is wrong). "
+        "Return JSON only."
+    )
+    client = genai.Client(api_key=api_key)
+    if pdf_bytes:
+        contents = [
+            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+            prompt,
+        ]
+    else:
+        contents = f"{prompt}\n\nStudy material:\n{text}"
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=contents,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    raw = (response.text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+    data = json.loads(raw)
+
+    clean_cards = []
+    for c in data.get("flashcards", []):
+        if isinstance(c, dict) and c.get("front") and c.get("back"):
+            clean_cards.append({"front": str(c["front"]).strip(), "back": str(c["back"]).strip()})
+
+    clean_mcqs = []
+    for q in data.get("mcqs", []):
+        if not isinstance(q, dict):
+            continue
+        opts = [str(o).strip() for o in q.get("options", []) if str(o).strip()]
+        ans = str(q.get("answer", "")).strip()
+        if len(opts) == 4 and ans in opts and q.get("question"):
+            wrong_map = q.get("wrong_reasons") if isinstance(q.get("wrong_reasons"), dict) else {}
+            clean_wrong = {str(k).strip(): str(v).strip() for k, v in wrong_map.items()}
+            random.shuffle(opts)
+            clean_mcqs.append(
+                {
+                    "question": str(q["question"]).strip(),
+                    "options": opts,
+                    "answer": ans,
+                    "explanation": str(q.get("explanation", "")).strip() or f"{ans} is the correct answer based on the chapter.",
+                    "wrong_reasons": clean_wrong,
+                }
+            )
+    return clean_cards, clean_mcqs
 
 def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
@@ -884,7 +1001,7 @@ def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medi
         part = tokenizer.decode(ids[0], skip_special_tokens=True)
         part = ". ".join([s.strip().capitalize() for s in part.split(".") if s.strip()])
         summaries.append(part + ".")
-    return " ".join(summaries)
+    return deduplicate_sentences(" ".join(summaries))
 
 def convert_to_hinglish(english_text):
     hindi_text = robust_translate(english_text, "hi")
@@ -963,12 +1080,18 @@ def generate_flashcards_and_mcqs(english_summary, source_text):
 
         options = chosen_distractors + [target_word]
         random.shuffle(options)
+        wrong_reasons = {
+            opt: f"'{opt}' does not fit this concept — the chapter specifically describes '{target_word}' here."
+            for opt in options
+            if opt != target_word
+        }
         mcqs.append(
             {
                 "question": blank_sent + ".",
                 "options": options,
                 "answer": target_word,
                 "explanation": sent + ".",
+                "wrong_reasons": wrong_reasons,
             }
         )
 
@@ -1310,14 +1433,16 @@ with col_input:
         type=["pdf", "docx", "txt"],
     )
     if uploaded_file is not None and uploaded_file.name != st.session_state.last_uploaded_file:
-        extracted, err = extract_text_from_upload(uploaded_file)
+        extracted, pdf_raw, err = extract_text_from_upload(uploaded_file)
         if err:
             st.error(err)
-        elif extracted:
-            st.session_state.input_text = extracted
+        elif extracted or pdf_raw:
+            st.session_state.input_text = extracted or ""
+            st.session_state.uploaded_pdf_bytes = pdf_raw
             st.session_state.last_uploaded_file = uploaded_file.name
+            extra_note = " (diagrams + text ready for Gemini)" if pdf_raw else ""
             st.success(
-                f"✅ Loaded **{len(extracted.split())} words** from `{uploaded_file.name}`."
+                f"✅ Loaded **{len((extracted or '').split())} words** from `{uploaded_file.name}`{extra_note}."
             )
         else:
             st.warning("No readable text was found in that file.")
@@ -1326,7 +1451,8 @@ with col_input:
         st.session_state.input_text = ""
         st.session_state.results = None
         st.session_state.last_uploaded_file = None
-        st.session_state.quiz_submitted = False
+        st.session_state.uploaded_pdf_bytes = None
+        st.session_state.quiz_celebrated = False
         st.session_state.quiz_answers = {}
 
     input_text = st.text_area(
@@ -1352,10 +1478,13 @@ if process_btn:
             "🤖 AI is processing your notes into simpler forms...", expanded=True
         ) as status:
             st.write("1️⃣ Summarizing your notes into a simpler form...")
+            active_pdf_bytes = st.session_state.uploaded_pdf_bytes if st.session_state.last_uploaded_file else None
             eng_summary = ""
             if use_gemini_api:
                 try:
-                    eng_summary = summarize_with_gemini(input_text, gemini_api_key, summary_length)
+                    eng_summary = summarize_with_gemini(
+                        input_text, gemini_api_key, summary_length, pdf_bytes=active_pdf_bytes
+                    )
                 except Exception:
                     eng_summary = ""
             if not eng_summary:
@@ -1389,7 +1518,18 @@ if process_btn:
                 override_voice=selected_english_voice if lang_code == "en" else None,
             )
 
-            flashcards, mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
+            flashcards, mcqs = [], []
+            if use_gemini_api:
+                try:
+                    flashcards, mcqs = generate_study_kit_with_gemini(
+                        input_text, gemini_api_key, pdf_bytes=active_pdf_bytes
+                    )
+                except Exception:
+                    flashcards, mcqs = [], []
+            if not flashcards or not mcqs:
+                fb_cards, fb_mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
+                flashcards = flashcards or fb_cards
+                mcqs = mcqs or fb_mcqs
 
             st.session_state.results = {
                 "lang_label": lang_label,
@@ -1402,7 +1542,7 @@ if process_btn:
             }
             st.session_state.flashcard_idx = 0
             st.session_state.flashcard_flipped = False
-            st.session_state.quiz_submitted = False
+            st.session_state.quiz_celebrated = False
             st.session_state.quiz_answers = {}
 
             done_label = "🎄 Study Kit Ready!" if theme_choice == "🎄 Christmas" else "✅ Study Kit Ready!"
@@ -1531,48 +1671,62 @@ with col_output:
         with tab4:
             mcqs = res.get("mcqs", [])
             if mcqs:
+                labels = ["A", "B", "C", "D"]
                 for idx, q in enumerate(mcqs):
                     st.markdown(
                         f"<div class='quiz-card'><b>Q{idx + 1}:</b> {html.escape(q['question'])}</div>",
                         unsafe_allow_html=True,
                     )
-                    choice = st.radio(
-                        f"Select answer for Q{idx + 1}:",
-                        options=q["options"],
-                        key=f"mcq_choice_{idx}",
-                        index=None,
-                        label_visibility="collapsed",
-                    )
-                    st.session_state.quiz_answers[idx] = choice
+                    picked = st.session_state.quiz_answers.get(idx)
+                    for opt_i, opt in enumerate(q["options"]):
+                        prefix = labels[opt_i] if opt_i < len(labels) else str(opt_i + 1)
+                        marker = ""
+                        if picked == opt:
+                            marker = " ✅" if opt == q["answer"] else " ❌"
+                        if st.button(
+                            f"{prefix}. {opt}{marker}",
+                            key=f"mcq_btn_{idx}_{opt_i}",
+                            use_container_width=True,
+                        ):
+                            st.session_state.quiz_answers[idx] = opt
+                            st.rerun()
 
-                qcol1, qcol2 = st.columns(2)
-                with qcol1:
-                    if st.button("✅ Check My Score", type="primary", use_container_width=True):
-                        st.session_state.quiz_submitted = True
-                with qcol2:
-                    if st.button("🔄 Reset Quiz", use_container_width=True):
-                        st.session_state.quiz_submitted = False
-                        st.session_state.quiz_answers = {}
-                        for idx in range(len(mcqs)):
-                            st.session_state.pop(f"mcq_choice_{idx}", None)
-                        st.rerun()
-
-                if st.session_state.quiz_submitted:
-                    correct_count = 0
-                    for idx, q in enumerate(mcqs):
-                        picked = st.session_state.quiz_answers.get(idx)
+                    if picked is not None:
                         if picked == q["answer"]:
-                            correct_count += 1
-                            st.success(f"**Q{idx + 1}: Correct!** ({q['answer']})")
+                            st.success(f"✅ **Correct!** {q.get('explanation', '')}")
                         else:
-                            st.error(
-                                f"**Q{idx + 1}: Incorrect.** You selected `{picked or 'None'}` — "
-                                f"Correct answer: **{q['answer']}**"
+                            wrong_map = q.get("wrong_reasons", {})
+                            why_wrong = wrong_map.get(
+                                picked,
+                                f"'{picked}' does not match what the chapter states for this question.",
                             )
-                    pct = int((correct_count / len(mcqs)) * 100)
-                    st.info(f"🏆 **Final Score: {correct_count} / {len(mcqs)} ({pct}%)**")
-                    if pct == 100:
-                        st.balloons()
+                            st.error(f"❌ **Wrong!** Why **{picked}** is incorrect: {why_wrong}")
+                            st.info(
+                                f"✅ **Correct Answer:** {q['answer']} — {q.get('explanation', '')}"
+                            )
+
+                answered_count = len(st.session_state.quiz_answers)
+                if answered_count > 0:
+                    correct_count = sum(
+                        1
+                        for i, q in enumerate(mcqs)
+                        if st.session_state.quiz_answers.get(i) == q["answer"]
+                    )
+                    if answered_count == len(mcqs):
+                        pct = int((correct_count / len(mcqs)) * 100)
+                        st.info(f"🏆 **Final Score: {correct_count} / {len(mcqs)} ({pct}%)**")
+                        if pct == 100 and not st.session_state.quiz_celebrated:
+                            st.session_state.quiz_celebrated = True
+                            st.balloons()
+                    else:
+                        st.caption(
+                            f"📊 Progress: {answered_count} / {len(mcqs)} answered • {correct_count} correct so far"
+                        )
+
+                    if st.button("🔄 Reset Quiz", use_container_width=True):
+                        st.session_state.quiz_answers = {}
+                        st.session_state.quiz_celebrated = False
+                        st.rerun()
             else:
                 st.info("Please paste a slightly longer paragraph to generate a multiple-choice quiz.")
     else:
