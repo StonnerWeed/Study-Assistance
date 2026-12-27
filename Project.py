@@ -974,6 +974,107 @@ def generate_study_kit_with_gemini(text, api_key, pdf_bytes=None):
             )
     return clean_cards, clean_mcqs
 
+
+def sanitize_mermaid_code(raw_code):
+    text = re.sub(r"^```(?:mermaid)?\s*|\s*```$", "", str(raw_code or "").strip(), flags=re.IGNORECASE).strip()
+    if not text:
+        return ""
+    first_line = text.splitlines()[0].strip().lower()
+    if not any(first_line.startswith(k) for k in ("graph ", "flowchart ", "mindmap", "sequencediagram", "timeline")):
+        text = "graph TD\n" + text
+    return text
+
+
+def generate_visual_guide_with_gemini(text, api_key, pdf_bytes=None):
+    prompt = (
+        "Create a visual study explanation of this material as valid JSON with exactly three keys: "
+        "'diagram_title' (short descriptive title), "
+        "'mermaid_code' (a clean Mermaid 'flowchart TD' diagram with 5 to 8 concise nodes showing the main process, relationships, or experiment steps; ALWAYS wrap every node label in double quotes like A['Step 1: Observe'] --> B['Step 2: Test'], and never use parentheses or special brackets unquoted), and "
+        "'visual_cards' (list of 4 objects, each with 'icon' (single emoji), 'title' (2 to 5 words), 'explanation' (1 to 2 simple sentences explaining how it works), and 'example' (short real-life example or key variable from the chapter)). "
+        "Return JSON only."
+    )
+    client = genai.Client(api_key=api_key)
+    if pdf_bytes:
+        contents = [
+            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+            prompt,
+        ]
+    else:
+        contents = f"{prompt}\n\nStudy material:\n{text}"
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=contents,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    raw = (response.text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+    data = json.loads(raw)
+
+    diagram_title = str(data.get("diagram_title", "Concept Flow Diagram")).strip()
+    mermaid_code = sanitize_mermaid_code(data.get("mermaid_code", ""))
+    cards = []
+    for item in data.get("visual_cards", []):
+        if isinstance(item, dict) and item.get("title") and item.get("explanation"):
+            cards.append(
+                {
+                    "icon": str(item.get("icon", "💡")).strip() or "💡",
+                    "title": str(item["title"]).strip(),
+                    "explanation": str(item["explanation"]).strip(),
+                    "example": str(item.get("example", "")).strip(),
+                }
+            )
+    return {"diagram_title": diagram_title, "mermaid_code": mermaid_code, "visual_cards": cards}
+
+
+def generate_local_visual_guide(english_summary):
+    points = extract_key_takeaways(english_summary)[:5]
+    if not points:
+        return {"diagram_title": "Concept Map", "mermaid_code": "", "visual_cards": []}
+
+    lines = ["flowchart TD"]
+    icons = ["🔍", "⚙️", "🔬", "🌍", "✨"]
+    cards = []
+    for i, pt in enumerate(points):
+        short_label = pt if len(pt) <= 52 else pt[:49].rsplit(" ", 1)[0] + "..."
+        safe_label = short_label.replace('"', "'").replace("[", "(").replace("]", ")")
+        lines.append(f'    N{i}["{i + 1}. {safe_label}"]')
+        if i > 0:
+            lines.append(f"    N{i - 1} --> N{i}")
+        cards.append(
+            {
+                "icon": icons[i % len(icons)],
+                "title": f"Key Concept {i + 1}",
+                "explanation": pt + ".",
+                "example": "",
+            }
+        )
+    return {
+        "diagram_title": "Chapter Concept Flow",
+        "mermaid_code": "\n".join(lines),
+        "visual_cards": cards,
+    }
+
+
+def render_mermaid_diagram(mermaid_code, theme_name):
+    if not mermaid_code:
+        return
+    is_dark = theme_name == "🌙 Midnight Dark"
+    bg = "#1e293b" if is_dark else "#ffffff"
+    border = "#475569" if is_dark else ("#fde68a" if theme_name == "🎄 Christmas" else "#cbd5e1")
+    m_theme = "dark" if is_dark else "default"
+    safe_code = html.escape(mermaid_code)
+    diagram_html = (
+        f'<div style="background:{bg}; border:1px solid {border}; border-radius:12px; padding:16px; overflow-x:auto;">'
+        f'<pre class="mermaid" style="margin:0; text-align:center;">{safe_code}</pre>'
+        "</div>"
+        '<script type="module">'
+        'import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";'
+        f'mermaid.initialize({{ startOnLoad: true, theme: "{m_theme}", securityLevel: "loose" }});'
+        "</script>"
+    )
+    components.html(diagram_html, height=420, scrolling=True)
+
 def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
     chunk_size = 280 if "t5" in model_name.lower() else 420
@@ -1531,6 +1632,17 @@ if process_btn:
                 flashcards = flashcards or fb_cards
                 mcqs = mcqs or fb_mcqs
 
+            visual_guide = None
+            if use_gemini_api:
+                try:
+                    visual_guide = generate_visual_guide_with_gemini(
+                        input_text, gemini_api_key, pdf_bytes=active_pdf_bytes
+                    )
+                except Exception:
+                    visual_guide = None
+            if not visual_guide or (not visual_guide.get("mermaid_code") and not visual_guide.get("visual_cards")):
+                visual_guide = generate_local_visual_guide(eng_summary)
+
             st.session_state.results = {
                 "lang_label": lang_label,
                 "final_summary": final_summary,
@@ -1539,6 +1651,7 @@ if process_btn:
                 "audio_engine": audio_engine,
                 "flashcards": flashcards,
                 "mcqs": mcqs,
+                "visual_guide": visual_guide,
             }
             st.session_state.flashcard_idx = 0
             st.session_state.flashcard_flipped = False
@@ -1552,9 +1665,10 @@ with col_output:
     st.subheader("📖 2. Simplified Study Kit")
     if st.session_state.results:
         res = st.session_state.results
-        tab1, tab2, tab3, tab4 = st.tabs(
+        tab1, tab_vis, tab2, tab3, tab4 = st.tabs(
             [
                 f"🗣️ {res['lang_label']}",
+                "🎨 Visual Guide",
                 "🇬🇧 English",
                 "🃏 Flashcards",
                 "📝 Scored Quiz",
@@ -1624,6 +1738,30 @@ with col_output:
                     st.caption("Tip: Add `fpdf2` to requirements.txt to enable direct `.pdf` export.")
                 else:
                     st.caption("PDF export unavailable for this passage — use the Printable Study Sheet (.html).")
+
+        with tab_vis:
+            vg = res.get("visual_guide") or {}
+            if vg.get("mermaid_code"):
+                st.markdown(f"### 🗺️ {vg.get('diagram_title', 'Concept Flow Diagram')}")
+                render_mermaid_diagram(vg["mermaid_code"], theme_choice)
+            cards_v = vg.get("visual_cards", [])
+            if cards_v:
+                st.markdown("### 🧩 Visual Concept Breakdown")
+                for vc in cards_v:
+                    ex_html = (
+                        f"<br><span style='opacity:0.85;'><b>Example:</b> {html.escape(vc['example'])}</span>"
+                        if vc.get("example")
+                        else ""
+                    )
+                    st.markdown(
+                        f"<div class='quiz-card'>"
+                        f"<b>{html.escape(vc['icon'])} {html.escape(vc['title'])}</b><br>"
+                        f"{html.escape(vc['explanation'])}{ex_html}"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+            if not vg.get("mermaid_code") and not cards_v:
+                st.info("Generate a study kit to view visual diagrams and concept cards.")
 
         with tab2:
             st.markdown(
