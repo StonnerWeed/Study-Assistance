@@ -7,6 +7,7 @@ import io
 import json
 import random
 import re
+import textwrap
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -884,51 +885,59 @@ def get_gemini_api_key():
     except Exception:
         return ""
 
-def summarize_with_gemini(text, api_key, summary_length="Medium", pdf_bytes=None):
+def split_clean_sentences(text):
+    if not text or not text.strip():
+        return []
+    sentences = []
+    buf = []
+    in_double = False
+    in_curly = False
+    chars = text.strip()
+    n = len(chars)
+    for i, ch in enumerate(chars):
+        buf.append(ch)
+        if ch == '"':
+            in_double = not in_double
+        elif ch == "“":
+            in_curly = True
+        elif ch == "”":
+            in_curly = False
+        if not in_double and not in_curly and ch in ".!?।。۔":
+            next_ch = chars[i + 1] if i + 1 < n else ""
+            if not next_ch or next_ch.isspace():
+                cand = "".join(buf).strip()
+                if len(cand) >= 12:
+                    sentences.append(cand)
+                buf = []
+    rem = "".join(buf).strip()
+    if len(rem) >= 12:
+        sentences.append(rem)
+    return sentences
+
+
+def generate_full_study_kit_with_gemini(text, api_key, summary_length="Medium", pdf_bytes=None):
     length_guide = {
         "Short": "3 to 4 concise sentences",
         "Medium": "5 to 8 clear sentences",
         "Detailed": "9 to 12 thorough sentences",
     }
     target_len = length_guide.get(summary_length, "5 to 8 clear sentences")
-    client = genai.Client(api_key=api_key)
-    if pdf_bytes:
-        prompt = (
-            f"Read this textbook chapter PDF—including all diagrams, experiments, and callout boxes—and "
-            f"summarize the key concepts in clear, simple English in {target_len}. "
-            "Ignore page headers, footers, reprint dates, and watermarks. "
-            "Do not repeat sentences, and write plain sentences without bullet points, headings, or markdown symbols."
-        )
-        contents = [
-            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-            prompt,
-        ]
-    else:
-        prompt = (
-            f"Summarize the following study material in clear, simple English in {target_len}. "
-            "Do not repeat sentences, and use plain sentences without bullet points, headings, or markdown symbols.\n\n"
-            f"{text}"
-        )
-        contents = prompt
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=contents,
-    )
-    return deduplicate_sentences((response.text or "").strip())
-
-
-def generate_study_kit_with_gemini(text, api_key, pdf_bytes=None):
     prompt = (
-        "Create a study kit from this material as valid JSON with exactly two keys: "
-        "'flashcards' (list of 4 objects, each with 'front' and 'back') and "
-        "'mcqs' (list of 4 conceptual multiple-choice questions). "
-        "Each MCQ object MUST have: "
-        "'question' (clear conceptual question), "
-        "'options' (list of exactly 4 distinct answer strings), "
-        "'answer' (exact string matching one of the 4 options), "
-        "'explanation' (1 concise sentence explaining why the correct answer is right), and "
-        "'wrong_reasons' (object mapping EACH of the 3 incorrect option strings verbatim to a concise 1-sentence explanation of why that specific option is wrong). "
-        "Return JSON only."
+        "You are an expert science and study tutor. Analyze this study material (including all diagrams, "
+        "experiments, and callout boxes if a PDF is attached) and return ONLY valid JSON with these exact keys:\n"
+        f"1. 'summary': clear, simple English summary in {target_len} as plain sentences with no bullet points, "
+        "no markdown symbols, and no repeated sentences.\n"
+        "2. 'key_takeaways': list of 4 to 5 complete, concise takeaway sentences.\n"
+        "3. 'diagram_title': short descriptive title for a visual process/concept diagram.\n"
+        "4. 'diagram_steps': list of 4 to 6 ordered visual diagram nodes, each an object with "
+        "'icon' (single emoji), 'label' (2 to 5 word heading), and 'detail' (short 6 to 14 word visual explanation).\n"
+        "5. 'visual_cards': list of 4 concept cards, each with 'icon' (single emoji), 'title' (2 to 5 words), "
+        "'explanation' (1 to 2 clear sentences explaining how it works), and 'example' (concrete real-life example or experiment variable).\n"
+        "6. 'flashcards': list of 4 conceptual study flashcards, each with 'front' (clear question) and 'back' (concise answer).\n"
+        "7. 'mcqs': list of 4 real conceptual exam multiple-choice questions (NOT fill-in-the-blank). "
+        "Each MCQ object MUST have: 'question' (full conceptual question), 'options' (list of exactly 4 distinct answer strings), "
+        "'answer' (exact string matching one of the 4 options), 'explanation' (1 concise sentence explaining why the right answer is correct), "
+        "and 'wrong_reasons' (object mapping EACH of the 3 wrong option strings verbatim to a 1-sentence explanation of why that specific option is wrong)."
     )
     client = genai.Client(api_key=api_key)
     if pdf_bytes:
@@ -947,6 +956,32 @@ def generate_study_kit_with_gemini(text, api_key, pdf_bytes=None):
     raw = (response.text or "").strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     data = json.loads(raw)
+
+    summary = deduplicate_sentences(str(data.get("summary", "")).strip())
+    takeaways = [str(t).strip() for t in data.get("key_takeaways", []) if str(t).strip()]
+
+    diagram_steps = []
+    for stp in data.get("diagram_steps", []):
+        if isinstance(stp, dict) and stp.get("label"):
+            diagram_steps.append(
+                {
+                    "icon": str(stp.get("icon", "🔹")).strip() or "🔹",
+                    "label": str(stp["label"]).strip(),
+                    "detail": str(stp.get("detail", "")).strip(),
+                }
+            )
+
+    visual_cards = []
+    for item in data.get("visual_cards", []):
+        if isinstance(item, dict) and item.get("title") and item.get("explanation"):
+            visual_cards.append(
+                {
+                    "icon": str(item.get("icon", "💡")).strip() or "💡",
+                    "title": str(item["title"]).strip(),
+                    "explanation": str(item["explanation"]).strip(),
+                    "example": str(item.get("example", "")).strip(),
+                }
+            )
 
     clean_cards = []
     for c in data.get("flashcards", []):
@@ -968,112 +1003,123 @@ def generate_study_kit_with_gemini(text, api_key, pdf_bytes=None):
                     "question": str(q["question"]).strip(),
                     "options": opts,
                     "answer": ans,
-                    "explanation": str(q.get("explanation", "")).strip() or f"{ans} is the correct answer based on the chapter.",
+                    "explanation": str(q.get("explanation", "")).strip() or f"{ans} is the correct answer.",
                     "wrong_reasons": clean_wrong,
                 }
             )
-    return clean_cards, clean_mcqs
 
-
-def sanitize_mermaid_code(raw_code):
-    text = re.sub(r"^```(?:mermaid)?\s*|\s*```$", "", str(raw_code or "").strip(), flags=re.IGNORECASE).strip()
-    if not text:
-        return ""
-    first_line = text.splitlines()[0].strip().lower()
-    if not any(first_line.startswith(k) for k in ("graph ", "flowchart ", "mindmap", "sequencediagram", "timeline")):
-        text = "graph TD\n" + text
-    return text
-
-
-def generate_visual_guide_with_gemini(text, api_key, pdf_bytes=None):
-    prompt = (
-        "Create a visual study explanation of this material as valid JSON with exactly three keys: "
-        "'diagram_title' (short descriptive title), "
-        "'mermaid_code' (a clean Mermaid 'flowchart TD' diagram with 5 to 8 concise nodes showing the main process, relationships, or experiment steps; ALWAYS wrap every node label in double quotes like A['Step 1: Observe'] --> B['Step 2: Test'], and never use parentheses or special brackets unquoted), and "
-        "'visual_cards' (list of 4 objects, each with 'icon' (single emoji), 'title' (2 to 5 words), 'explanation' (1 to 2 simple sentences explaining how it works), and 'example' (short real-life example or key variable from the chapter)). "
-        "Return JSON only."
-    )
-    client = genai.Client(api_key=api_key)
-    if pdf_bytes:
-        contents = [
-            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-            prompt,
-        ]
-    else:
-        contents = f"{prompt}\n\nStudy material:\n{text}"
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=contents,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
-    raw = (response.text or "").strip()
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
-    data = json.loads(raw)
-
-    diagram_title = str(data.get("diagram_title", "Concept Flow Diagram")).strip()
-    mermaid_code = sanitize_mermaid_code(data.get("mermaid_code", ""))
-    cards = []
-    for item in data.get("visual_cards", []):
-        if isinstance(item, dict) and item.get("title") and item.get("explanation"):
-            cards.append(
-                {
-                    "icon": str(item.get("icon", "💡")).strip() or "💡",
-                    "title": str(item["title"]).strip(),
-                    "explanation": str(item["explanation"]).strip(),
-                    "example": str(item.get("example", "")).strip(),
-                }
-            )
-    return {"diagram_title": diagram_title, "mermaid_code": mermaid_code, "visual_cards": cards}
+    return {
+        "summary": summary,
+        "takeaways": takeaways,
+        "visual_guide": {
+            "diagram_title": str(data.get("diagram_title", "Visual Concept Flow")).strip(),
+            "diagram_steps": diagram_steps,
+            "visual_cards": visual_cards,
+        },
+        "flashcards": clean_cards,
+        "mcqs": clean_mcqs,
+    }
 
 
 def generate_local_visual_guide(english_summary):
-    points = extract_key_takeaways(english_summary)[:5]
+    points = split_clean_sentences(english_summary)[:5]
     if not points:
-        return {"diagram_title": "Concept Map", "mermaid_code": "", "visual_cards": []}
+        return {"diagram_title": "Chapter Concept Flow", "diagram_steps": [], "visual_cards": []}
 
-    lines = ["flowchart TD"]
     icons = ["🔍", "⚙️", "🔬", "🌍", "✨"]
+    steps = []
     cards = []
     for i, pt in enumerate(points):
-        short_label = pt if len(pt) <= 52 else pt[:49].rsplit(" ", 1)[0] + "..."
-        safe_label = short_label.replace('"', "'").replace("[", "(").replace("]", ")")
-        lines.append(f'    N{i}["{i + 1}. {safe_label}"]')
-        if i > 0:
-            lines.append(f"    N{i - 1} --> N{i}")
+        short_detail = pt if len(pt) <= 82 else pt[:79].rsplit(" ", 1)[0] + "..."
+        steps.append(
+            {
+                "icon": icons[i % len(icons)],
+                "label": f"Step {i + 1}",
+                "detail": short_detail,
+            }
+        )
         cards.append(
             {
                 "icon": icons[i % len(icons)],
                 "title": f"Key Concept {i + 1}",
-                "explanation": pt + ".",
+                "explanation": pt,
                 "example": "",
             }
         )
     return {
         "diagram_title": "Chapter Concept Flow",
-        "mermaid_code": "\n".join(lines),
+        "diagram_steps": steps,
         "visual_cards": cards,
     }
 
 
-def render_mermaid_diagram(mermaid_code, theme_name):
-    if not mermaid_code:
+def render_svg_diagram(diagram_title, diagram_steps, theme_name):
+    if not diagram_steps:
         return
     is_dark = theme_name == "🌙 Midnight Dark"
-    bg = "#1e293b" if is_dark else "#ffffff"
-    border = "#475569" if is_dark else ("#fde68a" if theme_name == "🎄 Christmas" else "#cbd5e1")
-    m_theme = "dark" if is_dark else "default"
-    safe_code = html.escape(mermaid_code)
-    diagram_html = (
-        f'<div style="background:{bg}; border:1px solid {border}; border-radius:12px; padding:16px; overflow-x:auto;">'
-        f'<pre class="mermaid" style="margin:0; text-align:center;">{safe_code}</pre>'
-        "</div>"
-        '<script type="module">'
-        'import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";'
-        f'mermaid.initialize({{ startOnLoad: true, theme: "{m_theme}", securityLevel: "loose" }});'
-        "</script>"
+    is_xmas = theme_name == "🎄 Christmas"
+
+    canvas_bg = "#0f172a" if is_dark else ("#fffbeb" if is_xmas else "#f8fafc")
+    card_bg = "#1e293b" if is_dark else "#ffffff"
+    border_c = "#6366f1" if is_dark else ("#b91c1c" if is_xmas else "#4f46e5")
+    accent_c = "#2dd4bf" if is_dark else ("#15803d" if is_xmas else "#2563eb")
+    title_c = "#f8fafc" if is_dark else "#1e293b"
+    detail_c = "#cbd5e1" if is_dark else "#475569"
+    arrow_c = "#fbbf24" if is_xmas else ("#818cf8" if is_dark else "#4f46e5")
+
+    box_w = 520
+    box_x = 40
+    svg_w = 600
+    gap = 28
+    y = 20
+    elements = []
+
+    for i, stp in enumerate(diagram_steps):
+        icon = html.escape(stp.get("icon", "🔹"))
+        label = html.escape(stp.get("label", f"Step {i + 1}"))
+        wrapped = textwrap.wrap(stp.get("detail", ""), width=56)[:2]
+        box_h = 62 + len(wrapped) * 18
+
+        elements.append(
+            f'<rect x="{box_x}" y="{y}" width="{box_w}" height="{box_h}" rx="12" '
+            f'fill="{card_bg}" stroke="{border_c}" stroke-width="2" />'
+        )
+        elements.append(
+            f'<rect x="{box_x}" y="{y}" width="8" height="{box_h}" rx="4" fill="{accent_c}" />'
+        )
+        elements.append(
+            f'<text x="{box_x + 22}" y="{y + 28}" fill="{title_c}" '
+            f'font-family="system-ui, sans-serif" font-size="15" font-weight="700">'
+            f'{icon}  {label}</text>'
+        )
+        for j, line in enumerate(wrapped):
+            elements.append(
+                f'<text x="{box_x + 22}" y="{y + 50 + j * 18}" fill="{detail_c}" '
+                f'font-family="system-ui, sans-serif" font-size="13">'
+                f'{html.escape(line)}</text>'
+            )
+
+        if i < len(diagram_steps) - 1:
+            ax = box_x + box_w // 2
+            y1 = y + box_h
+            y2 = y1 + gap - 6
+            elements.append(
+                f'<line x1="{ax}" y1="{y1}" x2="{ax}" y2="{y2}" stroke="{arrow_c}" stroke-width="2.5" />'
+            )
+            elements.append(
+                f'<polygon points="{ax - 6},{y2 - 2} {ax + 6},{y2 - 2} {ax},{y2 + 6}" fill="{arrow_c}" />'
+            )
+        y += box_h + gap
+
+    svg_h = y + 6
+    svg_markup = (
+        f'<div style="background:{canvas_bg}; border:1px solid {border_c}; border-radius:14px; '
+        f'padding:14px; margin-bottom:16px; overflow-x:auto;">'
+        f'<svg viewBox="0 0 {svg_w} {svg_h}" width="100%" style="max-width:640px; display:block; margin:0 auto;">'
+        + "".join(elements)
+        + "</svg></div>"
     )
-    components.html(diagram_html, height=420, scrolling=True)
+    st.markdown(svg_markup, unsafe_allow_html=True)
 
 def summarize_long_text(text, tokenizer, model, model_name, summary_length="Medium"):
     words = text.split()
@@ -1123,8 +1169,7 @@ def convert_to_hinglish(english_text):
     return hindi_text, hindi_text
 
 def extract_key_takeaways(text):
-    parts = re.split(r"[.।。۔!?]+", text)
-    return [p.strip() for p in parts if len(p.strip()) > 5]
+    return [s.rstrip(".।。۔") for s in split_clean_sentences(text) if len(s.strip()) > 10]
 
 STOPWORDS = {
     "through", "between", "because", "without", "another", "against", "however",
@@ -1134,7 +1179,7 @@ STOPWORDS = {
 }
 
 def generate_flashcards_and_mcqs(english_summary, source_text):
-    sentences = [s.strip() for s in re.split(r"[.!?]+", english_summary) if len(s.strip()) > 25]
+    sentences = [s for s in split_clean_sentences(english_summary) if len(s) > 35 and s[0].isalnum()]
     pool_words = list(
         {
             w.lower()
@@ -1578,39 +1623,62 @@ if process_btn:
         with st.status(
             "🤖 AI is processing your notes into simpler forms...", expanded=True
         ) as status:
-            st.write("1️⃣ Summarizing your notes into a simpler form...")
+            st.write("1️⃣ Analyzing notes, diagrams & building study kit...")
             active_pdf_bytes = st.session_state.uploaded_pdf_bytes if st.session_state.last_uploaded_file else None
-            eng_summary = ""
+            gemini_kit = None
+            gemini_err = None
             if use_gemini_api:
                 try:
-                    eng_summary = summarize_with_gemini(
+                    gemini_kit = generate_full_study_kit_with_gemini(
                         input_text, gemini_api_key, summary_length, pdf_bytes=active_pdf_bytes
                     )
-                except Exception:
-                    eng_summary = ""
-            if not eng_summary:
+                except Exception as exc:
+                    gemini_err = str(exc)[:180]
+                    gemini_kit = None
+
+            if gemini_kit and gemini_kit.get("summary"):
+                eng_summary = gemini_kit["summary"]
+                takeaways_eng = gemini_kit.get("takeaways") or extract_key_takeaways(eng_summary)
+                flashcards = gemini_kit.get("flashcards") or []
+                mcqs = gemini_kit.get("mcqs") or []
+                visual_guide = gemini_kit.get("visual_guide") or generate_local_visual_guide(eng_summary)
+            else:
+                if gemini_err:
+                    st.warning(f"⚠️ Gemini API could not respond ({gemini_err}) — switched to local fallback.")
                 if tokenizer is None or model is None:
                     tokenizer, model = load_model(active_local_model)
                 eng_summary = summarize_long_text(
                     input_text, tokenizer, model, active_local_model, summary_length
                 )
+                takeaways_eng = extract_key_takeaways(eng_summary)
+                flashcards, mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
+                visual_guide = generate_local_visual_guide(eng_summary)
+
+            if not flashcards or not mcqs:
+                fb_cards, fb_mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
+                flashcards = flashcards or fb_cards
+                mcqs = mcqs or fb_mcqs
 
             lang_label, lang_code, _, _ = target_lang
             st.write(f"2️⃣ Translating into **{lang_label}**...")
             try:
                 if lang_code == "hinglish":
                     final_summary, tts_text = convert_to_hinglish(eng_summary)
+                    final_takeaways = extract_key_takeaways(final_summary)
                 elif lang_code != "en":
                     final_summary = robust_translate(eng_summary, lang_code)
                     tts_text = final_summary
+                    final_takeaways = extract_key_takeaways(final_summary)
                 else:
                     final_summary = eng_summary
                     tts_text = eng_summary
+                    final_takeaways = takeaways_eng
             except Exception:
                 final_summary = eng_summary
                 tts_text = eng_summary
+                final_takeaways = takeaways_eng
 
-            st.write("3️⃣ Generating neural audio lesson, flashcards & practice quiz...")
+            st.write("3️⃣ Generating Microsoft Neural audio lesson...")
             audio_data, audio_engine = generate_natural_audio(
                 tts_text,
                 lang_code,
@@ -1619,33 +1687,10 @@ if process_btn:
                 override_voice=selected_english_voice if lang_code == "en" else None,
             )
 
-            flashcards, mcqs = [], []
-            if use_gemini_api:
-                try:
-                    flashcards, mcqs = generate_study_kit_with_gemini(
-                        input_text, gemini_api_key, pdf_bytes=active_pdf_bytes
-                    )
-                except Exception:
-                    flashcards, mcqs = [], []
-            if not flashcards or not mcqs:
-                fb_cards, fb_mcqs = generate_flashcards_and_mcqs(eng_summary, input_text)
-                flashcards = flashcards or fb_cards
-                mcqs = mcqs or fb_mcqs
-
-            visual_guide = None
-            if use_gemini_api:
-                try:
-                    visual_guide = generate_visual_guide_with_gemini(
-                        input_text, gemini_api_key, pdf_bytes=active_pdf_bytes
-                    )
-                except Exception:
-                    visual_guide = None
-            if not visual_guide or (not visual_guide.get("mermaid_code") and not visual_guide.get("visual_cards")):
-                visual_guide = generate_local_visual_guide(eng_summary)
-
             st.session_state.results = {
                 "lang_label": lang_label,
                 "final_summary": final_summary,
+                "final_takeaways": final_takeaways,
                 "eng_summary": eng_summary,
                 "audio_data": audio_data,
                 "audio_engine": audio_engine,
@@ -1681,7 +1726,7 @@ with col_output:
                 unsafe_allow_html=True,
             )
             st.markdown("**📌 Key Takeaways:**")
-            for pt in extract_key_takeaways(res["final_summary"]):
+            for pt in res.get("final_takeaways") or extract_key_takeaways(res["final_summary"]):
                 st.markdown(f"- {pt}")
 
             if res["audio_data"]:
@@ -1741,9 +1786,10 @@ with col_output:
 
         with tab_vis:
             vg = res.get("visual_guide") or {}
-            if vg.get("mermaid_code"):
-                st.markdown(f"### 🗺️ {vg.get('diagram_title', 'Concept Flow Diagram')}")
-                render_mermaid_diagram(vg["mermaid_code"], theme_choice)
+            steps_v = vg.get("diagram_steps", [])
+            if steps_v:
+                st.markdown(f"### 🗺️ {vg.get('diagram_title', 'Visual Concept Flow')}")
+                render_svg_diagram(vg.get("diagram_title", "Visual Concept Flow"), steps_v, theme_choice)
             cards_v = vg.get("visual_cards", [])
             if cards_v:
                 st.markdown("### 🧩 Visual Concept Breakdown")
@@ -1760,7 +1806,7 @@ with col_output:
                         f"</div>",
                         unsafe_allow_html=True,
                     )
-            if not vg.get("mermaid_code") and not cards_v:
+            if not steps_v and not cards_v:
                 st.info("Generate a study kit to view visual diagrams and concept cards.")
 
         with tab2:
