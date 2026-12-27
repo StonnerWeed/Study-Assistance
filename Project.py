@@ -247,9 +247,24 @@ LANGUAGES = [
 MYMEMORY_MAP = {code: mm_code for _, code, _, mm_code in LANGUAGES}
 
 MODEL_OPTIONS = {
-    "✨ gemini-3.5-flash-lite (Cloud API — Best Quality)": "gemini-3.5-flash-lite",
-    "⚡ Fast & Lightweight (t5-small)": "t5-small",
-    "🧠 Higher Quality Local (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
+    "✨ Gemini 3.5 Flash-Lite (Google — Fast & Free Tier)": ("google", "gemini-3.5-flash-lite"),
+    "✨ Gemini 3.8 Flash (Google — Free Tier)": ("google", "gemini-3.8-flash"),
+    "✨ Gemini 3.6 Flash (Google — Free Tier)": ("google", "gemini-3.6-flash"),
+    "✨ Gemini 3.1 Flash-Lite (Google — Free Tier)": ("google", "gemini-3.1-flash-lite"),
+    "✨ Gemini Helium (Google — General Purpose)": ("google", "gemini-helium"),
+    "✨ Gemini 4 Hydrogen (Google — Fast & Smart)": ("google", "gemini-4-hydrogen"),
+    "💎 Gemini 4 Neon (Google — Pro / Credits)": ("google", "gemini-4-neon"),
+    "💎 Gemini 4 Carbon (Google — Flagship / Credits)": ("google", "gemini-4-carbon"),
+    "💎 Gemini 3.1 Pro Preview (Google — Credits)": ("google", "gemini-3.1-pro-preview"),
+    "☁️ Cloudflare — Gemma 4 26B (Free Neurons)": ("cloudflare", "@cf/google/gemma-4-26b-a4b-it"),
+    "☁️ Cloudflare — GPT-OSS 120B (Free Neurons)": ("cloudflare", "@cf/openai/gpt-oss-120b"),
+    "☁️ Cloudflare — GPT-OSS 20B (Free Neurons)": ("cloudflare", "@cf/openai/gpt-oss-20b"),
+    "☁️ Cloudflare — Qwen 3.8 27B (Free Neurons)": ("cloudflare", "@cf/qwen/qwen3.8-27b"),
+    "☁️ Cloudflare — DeepSeek V4.1 Flash (Free Neurons)": ("cloudflare", "@cf/deepseek-ai/deepseek-v4.1-flash-1214"),
+    "☁️ Cloudflare — Llama 4 Scout 17B (Free Neurons)": ("cloudflare", "@cf/meta/llama-4-scout-17b-16e-instruct"),
+    "☁️ Cloudflare — GLM 4.7 Flash (Free Neurons)": ("cloudflare", "@cf/zai-org/glm-4.7-flash"),
+    "⚡ Local Fast & Lightweight (t5-small)": ("local", "t5-small"),
+    "🧠 Local Higher Quality (distilbart-cnn-12-6)": ("local", "sshleifer/distilbart-cnn-12-6"),
 }
 
 st.set_page_config(
@@ -879,11 +894,19 @@ def robust_translate(text, target_lang):
 
     return text
 
-def get_gemini_api_key():
+def get_secret_value(key_name):
     try:
-        return st.secrets.get("GEMINI_API_KEY", "").strip()
+        return str(st.secrets.get(key_name, "")).strip()
     except Exception:
         return ""
+
+
+def get_gemini_api_key():
+    return get_secret_value("GEMINI_API_KEY")
+
+
+def get_cloudflare_credentials():
+    return get_secret_value("CLOUDFLARE_ACCOUNT_ID"), get_secret_value("CLOUDFLARE_API_KEY")
 
 def split_clean_sentences(text):
     if not text or not text.strip():
@@ -915,14 +938,14 @@ def split_clean_sentences(text):
     return sentences
 
 
-def generate_full_study_kit_with_gemini(text, api_key, summary_length="Medium", pdf_bytes=None):
+def build_study_kit_prompt(summary_length="Medium"):
     length_guide = {
         "Short": "3 to 4 concise sentences",
         "Medium": "5 to 8 clear sentences",
         "Detailed": "9 to 12 thorough sentences",
     }
     target_len = length_guide.get(summary_length, "5 to 8 clear sentences")
-    prompt = (
+    return (
         "You are an expert science and study tutor. Analyze this study material (including all diagrams, "
         "experiments, and callout boxes if a PDF is attached) and return ONLY valid JSON with these exact keys:\n"
         f"1. 'summary': clear, simple English summary in {target_len} as plain sentences with no bullet points, "
@@ -939,23 +962,17 @@ def generate_full_study_kit_with_gemini(text, api_key, summary_length="Medium", 
         "'answer' (exact string matching one of the 4 options), 'explanation' (1 concise sentence explaining why the right answer is correct), "
         "and 'wrong_reasons' (object mapping EACH of the 3 wrong option strings verbatim to a 1-sentence explanation of why that specific option is wrong)."
     )
-    client = genai.Client(api_key=api_key)
-    if pdf_bytes:
-        contents = [
-            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-            prompt,
-        ]
-    else:
-        contents = f"{prompt}\n\nStudy material:\n{text}"
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=contents,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
-    raw = (response.text or "").strip()
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
-    data = json.loads(raw)
+
+def parse_study_kit_json(raw):
+    cleaned = (raw or "").strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    if not cleaned.startswith("{"):
+        first_brace = cleaned.find("{")
+        last_brace = cleaned.rfind("}")
+        if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
+            cleaned = cleaned[first_brace : last_brace + 1]
+    data = json.loads(cleaned)
 
     summary = deduplicate_sentences(str(data.get("summary", "")).strip())
     takeaways = [str(t).strip() for t in data.get("key_takeaways", []) if str(t).strip()]
@@ -1019,6 +1036,57 @@ def generate_full_study_kit_with_gemini(text, api_key, summary_length="Medium", 
         "flashcards": clean_cards,
         "mcqs": clean_mcqs,
     }
+
+
+def generate_full_study_kit_with_gemini(text, api_key, model_id="gemini-3.5-flash-lite", summary_length="Medium", pdf_bytes=None):
+    prompt = build_study_kit_prompt(summary_length)
+    client = genai.Client(api_key=api_key)
+    if pdf_bytes:
+        contents = [
+            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+            prompt,
+        ]
+    else:
+        contents = f"{prompt}\n\nStudy material:\n{text}"
+
+    response = client.models.generate_content(
+        model=model_id,
+        contents=contents,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    return parse_study_kit_json(response.text or "")
+
+
+def generate_full_study_kit_with_cloudflare(text, account_id, api_key, model_id, summary_length="Medium"):
+    prompt = build_study_kit_prompt(summary_length)
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+    payload = {
+        "model": model_id,
+        "messages": [
+            {"role": "system", "content": "Return ONLY a valid JSON object with no markdown fences or extra commentary."},
+            {"role": "user", "content": f"{prompt}\n\nStudy material:\n{text[:24000]}"},
+        ],
+        "temperature": 0.3,
+        "max_tokens": 2500,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "NativeStudyAssistant/1.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    choices = body.get("choices") or []
+    content = ""
+    if choices and isinstance(choices[0], dict):
+        msg = choices[0].get("message") or {}
+        content = msg.get("content") or ""
+    return parse_study_kit_json(content)
 
 
 def generate_local_visual_guide(english_summary):
@@ -1495,19 +1563,29 @@ with st.sidebar:
 
     st.markdown("---")
     gemini_api_key = get_gemini_api_key()
-    default_model_idx = 0 if (HAS_GENAI and gemini_api_key) else 1
+    cf_account_id, cf_api_key = get_cloudflare_credentials()
+    model_keys = list(MODEL_OPTIONS.keys())
+    if HAS_GENAI and gemini_api_key:
+        default_model_idx = 0
+    elif cf_account_id and cf_api_key:
+        default_model_idx = next((i for i, k in enumerate(model_keys) if MODEL_OPTIONS[k][0] == "cloudflare"), 0)
+    else:
+        default_model_idx = next((i for i, k in enumerate(model_keys) if MODEL_OPTIONS[k][0] == "local"), 0)
     model_choice_label = st.selectbox(
         "🤖 Summarization Model:",
-        options=list(MODEL_OPTIONS.keys()),
+        options=model_keys,
         index=default_model_idx,
-        help="Gemini 2.5 Flash runs in the cloud with zero server RAM usage. Add GEMINI_API_KEY in Streamlit Secrets.",
+        help="Google Gemini models read PDFs + diagrams natively (GEMINI_API_KEY). Cloudflare Workers AI uses CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_KEY.",
     )
-    selected_model_name = MODEL_OPTIONS[model_choice_label]
-    if selected_model_name == "gemini-3.5-flash-lite":
+    selected_provider, selected_model_id = MODEL_OPTIONS[model_choice_label]
+    if selected_provider == "google":
         if not HAS_GENAI:
-            st.warning("Add `google-genai` to requirements.txt to use Gemini API. Falling back to t5-small.")
+            st.warning("Add `google-genai` to requirements.txt to use Google Gemini models. Falling back to t5-small.")
         elif not gemini_api_key:
-            st.warning("Add `GEMINI_API_KEY` in Streamlit Secrets to use Gemini API. Falling back to t5-small.")
+            st.warning("Add `GEMINI_API_KEY` in Streamlit Secrets to use Google Gemini models. Falling back to t5-small.")
+    elif selected_provider == "cloudflare":
+        if not cf_account_id or not cf_api_key:
+            st.warning("Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_KEY` in Streamlit Secrets to use Cloudflare Workers AI. Falling back to t5-small.")
 
     summary_length = st.select_slider(
         "📏 Summary Detail Level:",
@@ -1548,11 +1626,15 @@ with st.sidebar:
 
 inject_theme(theme_choice, enable_animations=enable_festive_fx)
 
-use_gemini_api = (
-    selected_model_name == "gemini-3.5-flash-lite" and HAS_GENAI and bool(gemini_api_key)
+use_google_api = (
+    selected_provider == "google" and HAS_GENAI and bool(gemini_api_key)
 )
-active_local_model = "t5-small" if selected_model_name == "gemini-3.5-flash-lite" else selected_model_name
-tokenizer, model = (None, None) if use_gemini_api else load_model(active_local_model)
+use_cloudflare_api = (
+    selected_provider == "cloudflare" and bool(cf_account_id) and bool(cf_api_key)
+)
+use_cloud_api = use_google_api or use_cloudflare_api
+active_local_model = selected_model_id if selected_provider == "local" else "t5-small"
+tokenizer, model = (None, None) if use_cloud_api else load_model(active_local_model)
 
 garland_html = (
     '<div class="xmas-garland">🎄 🌺 ❄️ 🎁 ⭐ 🔔 🌸 ❄️ 🎄</div>'
@@ -1625,26 +1707,42 @@ if process_btn:
         ) as status:
             st.write("1️⃣ Analyzing notes, diagrams & building study kit...")
             active_pdf_bytes = st.session_state.uploaded_pdf_bytes if st.session_state.last_uploaded_file else None
-            gemini_kit = None
-            gemini_err = None
-            if use_gemini_api:
+            cloud_kit = None
+            cloud_err = None
+            if use_google_api:
                 try:
-                    gemini_kit = generate_full_study_kit_with_gemini(
-                        input_text, gemini_api_key, summary_length, pdf_bytes=active_pdf_bytes
+                    cloud_kit = generate_full_study_kit_with_gemini(
+                        input_text,
+                        gemini_api_key,
+                        model_id=selected_model_id,
+                        summary_length=summary_length,
+                        pdf_bytes=active_pdf_bytes,
                     )
                 except Exception as exc:
-                    gemini_err = str(exc)[:180]
-                    gemini_kit = None
+                    cloud_err = f"Google Gemini ({selected_model_id}): {str(exc)[:180]}"
+                    cloud_kit = None
+            elif use_cloudflare_api:
+                try:
+                    cloud_kit = generate_full_study_kit_with_cloudflare(
+                        input_text,
+                        cf_account_id,
+                        cf_api_key,
+                        model_id=selected_model_id,
+                        summary_length=summary_length,
+                    )
+                except Exception as exc:
+                    cloud_err = f"Cloudflare ({selected_model_id}): {str(exc)[:180]}"
+                    cloud_kit = None
 
-            if gemini_kit and gemini_kit.get("summary"):
-                eng_summary = gemini_kit["summary"]
-                takeaways_eng = gemini_kit.get("takeaways") or extract_key_takeaways(eng_summary)
-                flashcards = gemini_kit.get("flashcards") or []
-                mcqs = gemini_kit.get("mcqs") or []
-                visual_guide = gemini_kit.get("visual_guide") or generate_local_visual_guide(eng_summary)
+            if cloud_kit and cloud_kit.get("summary"):
+                eng_summary = cloud_kit["summary"]
+                takeaways_eng = cloud_kit.get("takeaways") or extract_key_takeaways(eng_summary)
+                flashcards = cloud_kit.get("flashcards") or []
+                mcqs = cloud_kit.get("mcqs") or []
+                visual_guide = cloud_kit.get("visual_guide") or generate_local_visual_guide(eng_summary)
             else:
-                if gemini_err:
-                    st.warning(f"⚠️ Gemini API could not respond ({gemini_err}) — switched to local fallback.")
+                if cloud_err:
+                    st.warning(f"⚠️ Cloud API could not respond ({cloud_err}) — switched to local fallback.")
                 if tokenizer is None or model is None:
                     tokenizer, model = load_model(active_local_model)
                 eng_summary = summarize_long_text(
