@@ -247,7 +247,7 @@ LANGUAGES = [
 MYMEMORY_MAP = {code: mm_code for _, code, _, mm_code in LANGUAGES}
 
 MODEL_OPTIONS = {
-    "✨ Gemini 2.5 Flash (Cloud API — Best Quality)": "gemini-2.5-flash",
+    "✨ gemini-3.5-flash-lite (Cloud API — Best Quality)": gemini-3.5-flash-lite",
     "⚡ Fast & Lightweight (t5-small)": "t5-small",
     "🧠 Higher Quality Local (distilbart-cnn-12-6)": "sshleifer/distilbart-cnn-12-6",
 }
@@ -949,7 +949,7 @@ def generate_full_study_kit_with_gemini(text, api_key, summary_length="Medium", 
         contents = f"{prompt}\n\nStudy material:\n{text}"
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=contents,
         config=types.GenerateContentConfig(response_mime_type="application/json"),
     )
@@ -1503,7 +1503,7 @@ with st.sidebar:
         help="Gemini 2.5 Flash runs in the cloud with zero server RAM usage. Add GEMINI_API_KEY in Streamlit Secrets.",
     )
     selected_model_name = MODEL_OPTIONS[model_choice_label]
-    if selected_model_name == "gemini-2.5-flash":
+    if selected_model_name == "gemini-3.5-flash-lite":
         if not HAS_GENAI:
             st.warning("Add `google-genai` to requirements.txt to use Gemini API. Falling back to t5-small.")
         elif not gemini_api_key:
@@ -1549,9 +1549,9 @@ with st.sidebar:
 inject_theme(theme_choice, enable_animations=enable_festive_fx)
 
 use_gemini_api = (
-    selected_model_name == "gemini-2.5-flash" and HAS_GENAI and bool(gemini_api_key)
+    selected_model_name == "gemini-3.5-flash-lite" and HAS_GENAI and bool(gemini_api_key)
 )
-active_local_model = "t5-small" if selected_model_name == "gemini-2.5-flash" else selected_model_name
+active_local_model = "t5-small" if selected_model_name == "gemini-3.5-flash-lite" else selected_model_name
 tokenizer, model = (None, None) if use_gemini_api else load_model(active_local_model)
 
 garland_html = (
